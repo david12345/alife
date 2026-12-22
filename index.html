@@ -18,19 +18,32 @@
     <button id="whole" data-t="whole">Ver tudo</button>
     <button id="act" aria-expanded="false" aria-controls="tools" data-t="act">Intervir</button>
   </div>
+  <div id="top">
+  <section id="goal" aria-labelledby="goal-name" hidden>
+    <h2 id="goal-name"></h2><p id="goal-left"></p>
+    <p id="goal-value"></p><p id="goal-held"></p>
+    <div class="held"><i id="goal-bar"></i></div>
+  </section>
   <div id="tools" role="group" data-t-label="tools" aria-label="Intervir na poça" hidden>
     <fieldset id="tool">
       <legend data-t="tools">Intervir na poça</legend>
       <label><input type="radio" name="tool" value="look"><span data-t="look">Mover</span></label>
-      <label><input type="radio" name="tool" value="rock" checked><span data-t="rock">Pôr rochas</span></label>
+      <label><input type="radio" name="tool" value="rock" checked><span id="l-rock">Pôr rochas</span></label>
       <label><input type="radio" name="tool" value="unrock"><span data-t="unrock">Tirar rochas</span></label>
-      <label><input type="radio" name="tool" value="sow"><span data-t="sow">Semear</span></label>
+      <label><input type="radio" name="tool" value="sow"><span id="l-sow">Semear</span></label>
     </fieldset>
     <button type="button" id="clear" hidden></button>
     <button type="button" id="drought"></button>
     <p id="tool-hint"></p>
   </div>
-  <div id="ending" role="group" aria-labelledby="ending-title" hidden>
+  </div>
+  <div id="result" class="notice" role="group" aria-labelledby="result-title" hidden>
+    <h2 id="result-title"></h2>
+    <p id="result-text"></p>
+    <button type="button" id="result-go"></button>
+    <button type="button" id="result-stay" data-t="stay">Continuar a ver esta poça</button>
+  </div>
+  <div id="ending" class="notice" role="group" aria-labelledby="ending-title" hidden>
     <h2 id="ending-title" data-t="endingTitle">A poça ficou vazia</h2>
     <p id="ending-text"></p>
     <button id="again" data-t="newWorld">Criar outro mundo</button>
@@ -44,6 +57,7 @@
     <button type="button" role="tab" id="tab-world" aria-controls="p-world" aria-selected="true" data-t="tabWorld">Mundo</button>
     <button type="button" role="tab" id="tab-species" aria-controls="p-species" aria-selected="false" tabindex="-1" data-t="tabSpecies">Espécies</button>
     <button type="button" role="tab" id="tab-bodies" aria-controls="p-bodies" aria-selected="false" tabindex="-1" data-t="tabBodies">Corpos</button>
+    <button type="button" role="tab" id="tab-challenges" aria-controls="p-challenges" aria-selected="false" tabindex="-1" data-t="tabChallenges">Desafios</button>
   </div>
   <div class="panel" role="tabpanel" id="p-world" aria-labelledby="tab-world">
   <form id="birth" novalidate>
@@ -104,6 +118,13 @@
     <p class="key"><span><i class="k-now"></i><b data-t="keyNow">80% das criaturas de agora</b></span><span><i class="k-then"></i><b data-t="keyFounders">Média dos fundadores</b></span></p>
   </section>
   </div>
+  <div class="panel" role="tabpanel" id="p-challenges" aria-labelledby="tab-challenges" hidden>
+  <section aria-labelledby="challenges-title">
+    <h2 id="challenges-title" data-t="challenges">Desafios</h2>
+    <p class="hint" data-t="challengesHint">Cada um tem um mundo próprio, um prazo e intervenções contadas. Começa em pausa.</p>
+    <ul id="challenges"></ul>
+  </section>
+  </div>
 </div>
 <div id="creature" hidden>
   <header>
@@ -119,7 +140,7 @@
     <div><dt data-t="prey">Presas mortas</dt><dd id="c-prey"></dd></div>
   </dl>
   <label class="follow"><input type="checkbox" id="c-follow" checked> <span data-t="follow">Seguir na poça</span></label>
-  <button type="button" id="copies" data-t="copies">Largar 10 iguais</button>
+  <button type="button" id="copies">Largar 10 iguais</button>
   <section aria-labelledby="c-mind">
     <h2 id="c-mind" data-t="brain">Cérebro ao vivo</h2>
     <canvas id="c-brain" role="img" data-t-label="brainLabel" aria-label="Rede neuronal: o que a criatura sente à esquerda, o que decide à direita"></canvas>

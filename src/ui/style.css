@@ -42,18 +42,31 @@ p { margin: 0; }
 #closer, #farther { width: 44px; padding: 0; font-size: 22px; }
 #pool.painting { cursor: crosshair; }
 #act[aria-expanded=true] { background: var(--ink); color: #fff; }
+#top {
+  position: absolute; left: 16px; top: 16px; max-width: calc(100% - 32px); max-height: calc(100% - 92px); overflow-y: auto;
+  border-radius: 6px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+}
+#goal {
+  background: var(--deep); color: #fff; border-radius: 6px; padding: 10px 14px; width: 440px; max-width: 100%; flex: none;
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+#goal h2 { font-size: 16px; }
+#goal-value { font-weight: 600; }
+#goal-left, #goal-held { text-align: right; color: var(--pale); }
+.held { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: 3px; background: #3a6a75; overflow: hidden; }
+.held i { display: block; height: 100%; background: #ff8fb4; }
 #tools {
-  position: absolute; left: 16px; top: 16px; max-width: calc(100% - 32px); padding: 10px; border-radius: 6px;
+  max-width: 100%; flex: none; padding: 10px; border-radius: 6px;
   background: var(--deep); color: #fff; display: flex; flex-wrap: wrap; gap: 8px;
 }
 #tools fieldset { flex-wrap: wrap; }
 #tool-hint { flex-basis: 100%; width: 0; font-size: 14px; color: var(--pale); }
-#ending {
+.notice {
   position: absolute; inset: 0; margin: auto; width: min(340px, 90%); height: fit-content;
   padding: 24px; background: var(--shell); border-radius: 6px; display: grid; gap: 12px;
 }
-#ending button, #play { background: var(--anemone); color: #fff; }
-#ending button:hover, #play:hover { background: #a30f4b; }
+#ending button, #result-go, #play { background: var(--anemone); color: #fff; }
+#ending button:hover, #result-go:hover, #play:hover { background: #a30f4b; }
 
 aside { background: var(--foam); overflow-y: auto; display: flex; flex-direction: column; }
 aside > div { padding: 20px; display: flex; flex-direction: column; gap: 24px; }
@@ -66,7 +79,7 @@ form label { font-weight: 600; }
 [aria-invalid=true] { outline: 2px solid #a30f2d; }
 .seed input { flex: 1; height: 44px; padding: 0 12px; border: 1px solid #6d8a8d; border-radius: 6px; background: var(--shell); }
 [role=tablist] { display: flex; gap: 2px; border-bottom: 2px solid var(--line); }
-[role=tab] { flex: 1; padding: 0 8px; background: none; border-radius: 6px 6px 0 0; margin-bottom: -2px; border-bottom: 3px solid transparent; }
+[role=tab] { flex: 1 1 auto; padding: 0 4px; background: none; border-radius: 6px 6px 0 0; margin-bottom: -2px; border-bottom: 3px solid transparent; }
 [role=tab][aria-selected=true] { border-bottom-color: var(--anemone); }
 [role=tab]:active { transform: none; }
 .panel { display: flex; flex-direction: column; gap: 24px; }
@@ -90,6 +103,13 @@ form label { font-weight: 600; }
 .life { grid-column: 2 / -1; position: relative; height: 6px; border-radius: 3px; background: var(--line); }
 .life div { position: absolute; inset-block: 0; min-width: 3px; border-radius: 3px; background: var(--anemone); }
 .gone .life div { background: #6d8a8d; }
+#challenges { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 18px; }
+#challenges li { border-top: 1px solid var(--line); padding-top: 14px; }
+#challenges h3 { margin: 0 0 4px; font-size: 17px; font-weight: 650; }
+#challenges button { margin-top: 10px; }
+.record { margin-top: 6px; font-size: 14px; font-weight: 600; }
+#result-stay { background: var(--pale); }
+#result-stay:hover { background: var(--line); }
 #copies { align-self: flex-start; }
 #copies:disabled { opacity: .5; cursor: default; }
 #c-species { font-style: italic; font-weight: 600; }
@@ -181,6 +201,8 @@ select:focus-visible { outline-color: #fff; }
   /* Com uma criatura escolhida, a poça continua à vista por cima do painel. */
   aside.open.inspect { align-self: end; height: 58%; }
   footer { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 16px; }
+  /* Com as ferramentas abertas num desafio, a poça precisa do espaço: fica só o essencial. */
+  #goal:not([hidden]):has(+ #tools:not([hidden])), #goal:not([hidden]) + #tools #tool-hint { display: none; }
   .time { grid-template-columns: 92px 1fr auto; gap: 8px; }
   .time fieldset { justify-self: start; }
   fieldset span { min-width: 44px; padding: 0 9px; }
@@ -192,6 +214,8 @@ select:focus-visible { outline-color: #fff; }
 /* Telemóveis estreitos: "Dados" desce para junto do relógio. */
 @media (max-width: 374px) {
   .time { grid-template-columns: 92px 1fr auto; }
+  [role=tab] { font-size: 15px; padding: 0 2px; }
+  #tools span { padding: 0 6px; }
   .time fieldset { grid-column: 2 / -1; }
   #clock { grid-area: 2 / 1 / auto / 3; }
   #show-notes { grid-area: 2 / 3; }

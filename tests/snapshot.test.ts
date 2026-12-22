@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
+import { Attempt, CHALLENGES } from "../src/engine/challenges.ts";
 import { Chronicle } from "../src/engine/measure.ts";
-import { SnapshotError, load, save } from "../src/engine/snapshot.ts";
+import { SnapshotError, load, save, type Saved } from "../src/engine/snapshot.ts";
 import { World } from "../src/engine/world.ts";
 
-function sample(): { world: World; log: Chronicle; founders: number[] } {
+function sample(): Saved {
   const world = new World("gravar"), log = new Chronicle();
   const step = (n: number): void => { for (let t = 0; t < n; t++) { world.step(); log.record(world); } };
   log.record(world);
@@ -12,13 +13,16 @@ function sample(): { world: World; log: Chronicle; founders: number[] } {
   step(760); // passa por uma maré
   world.setDrought(true);
   step(41);
-  return { world, log, founders: [0.1, 0.2] };
+  const attempt = new Attempt(CHALLENGES[0]!);
+  attempt.copies = 2;
+  return { world, log, founders: [0.1, 0.2], attempt };
 }
 
 it("um mundo aberto continua exatamente como o original", () => {
   const pond = sample(), copy = load(save(pond));
   expect(copy.world.hash()).toBe(pond.world.hash());
   expect(copy.founders).toEqual(pond.founders);
+  expect(copy.attempt).toEqual(pond.attempt);
   expect(copy.log.samples).toEqual(pond.log.samples);
   // Inclui a maré seguinte, que depende das larvas gravadas.
   for (let t = 0; t < 1200; t++) { pond.world.step(); copy.world.step(); }

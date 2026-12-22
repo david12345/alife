@@ -32,6 +32,8 @@ Requer Node 22.18 ou mais recente.
   espécie da mãe funda outra. É só observação, não altera a simulação.
 - **Mundos gravados** (`src/engine/snapshot.ts`): guardam o estado completo, por isso continuam
   exatamente como teriam continuado. Mudar o formato ou o genoma obriga a subir `VERSION`.
+- **Desafios** (`src/engine/challenges.ts`): cinco objetivos com mundo, prazo e intervenções contadas.
+  `tests/players.ts` joga-os; mudar `RULES` obriga a afiná-los outra vez.
 - **Custos:** o corpo, o movimento, a visão e a idade gastam energia. Corpos grandes gastam mais,
   mas aproveitam melhor cada planta.
 - **Cor:** é herdada e não tem efeito na simulação. Serve para seguir linhagens a olho.
@@ -47,7 +49,3 @@ outro. Os textos fixos do HTML ligam-se por `data-t`.
 O `survey` diz se cada mundo sobreviveu, quão variado ficou e se evoluiu. Para isso, a coluna
 `vs fund.` põe descendentes e fundadores aleatórios num mundo novo, em número igual, e mostra
 a percentagem final de descendentes. Perto de 50% significa que não houve evolução.
-
-## Por fazer
-
-- Fase 4: desafios.

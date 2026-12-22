@@ -128,7 +128,8 @@ export class World {
   readonly wall = new Uint8Array(COLS * ROWS);
   /** Muda sempre que as rochas mudam, para quem as desenha. */
   wallVersion = 0;
-  private walls = 0;
+  /** Células com rocha. */
+  walls = 0;
   /** Passos de seca que faltam. */
   drought = 0;
 
@@ -220,12 +221,14 @@ export class World {
     walls.forEach((on, cell) => { if (on) this.paintWall(((cell % COLS) + 0.5) * CELL, (Math.floor(cell / COLS) + 0.5) * CELL, true); });
   }
 
-  /** Semeia plantas num círculo, onde couberem. */
-  sow(x: number, y: number, radius: number, n: number): void {
+  /** Tenta semear `n` plantas num círculo. Devolve quantas couberam. */
+  sow(x: number, y: number, radius: number, n: number): number {
+    const before = this.plants;
     for (let i = 0; i < n; i++) {
       const dx = (this.rng.next() * 2 - 1) * radius, dy = (this.rng.next() * 2 - 1) * radius;
       if (dx * dx + dy * dy < radius * radius) this.plant(wrap(x + dx, WIDTH), wrap(y + dy, HEIGHT));
     }
+    return this.plants - before;
   }
 
   /** Junta cópias de uma criatura viva, à volta dela. Devolve quantas couberam. */

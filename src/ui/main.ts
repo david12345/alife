@@ -2,8 +2,10 @@ import "@fontsource-variable/familjen-grotesk/wght.css";
 import "./style.css";
 import { DIET, FOV, INVEST, RANGE, SIZE, SPEED, trait } from "../engine/genome.ts";
 import { Chronicle, diets, meanGeneration, traitStats } from "../engine/measure.ts";
+import { Attempt, type Challenge } from "../engine/challenges.ts";
 import { SnapshotError, type Saved } from "../engine/snapshot.ts";
 import { CELL, World } from "../engine/world.ts";
+import { Arena } from "./arena.ts";
 import { decimal, language, number, setLanguage, t, translatePage } from "./i18n.ts";
 import { Inspector } from "./inspector.ts";
 import { PoolView } from "./pool.ts";
@@ -22,6 +24,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const view = new PoolView($<HTMLCanvasElement>("pool"), calm);
 const tide = new Tide($<HTMLCanvasElement>("tide"), $("tip"));
 const inspector = new Inspector();
+const arena = new Arena();
 const tree = new SpeciesTree($("species"));
 tree.onmark = (id) => { view.marked = id; };
 const seedInput = $<HTMLInputElement>("seed");
@@ -66,29 +69,32 @@ function showChart(): void { tide.chart = CHARTS[chartSelect.selectedIndex]!; $(
 chartSelect.addEventListener("change", showChart);
 
 type Pond = Saved;
-let world: World, log: Chronicle, founders: number[];
+let world: World, log: Chronicle, founders: number[], attempt: Attempt | null;
 let previous: Pond | null = null;
 let running = !calm, speed = 1, owed = 0, last = 0, notesAt = 0, rateAt = 0, rateTick = 0, rate = 0;
 
-function create(seed: string): Pond {
+function create(seed: string, challenge?: Challenge): Pond {
   const w = new World(seed), history = new Chronicle();
   history.record(w);
-  return { world: w, log: history, founders: BODIES.map((b) => traitStats(w, b.k).mean) };
+  return { world: w, log: history, founders: BODIES.map((b) => traitStats(w, b.k).mean), attempt: challenge ? new Attempt(challenge) : null };
 }
 
 function enter(pond: Pond): void {
-  ({ world, log, founders } = pond);
+  ({ world, log, founders, attempt } = pond);
   BODIES.forEach((b, n) => { b.founder.style.left = `${founders[n]! * 100}%`; });
   owed = 0; rateTick = world.tick; rateAt = performance.now(); rate = 0; notesAt = 0;
   seedInput.value = world.seed;
   showSeedError(false);
   history.replaceState(null, "", `#${encodeURIComponent(world.seed)}`);
   $("ending").hidden = world.count > 0;
+  $("result").hidden = true;
+  arena.list(attempt);
   $("back").hidden = !previous;
   closeCreature();
   tree.reset();
   lifted = null;
   view.enter(world);
+  showTool();
 }
 
 function randomSeed(): string {
@@ -103,9 +109,11 @@ function setRunning(on: boolean): void {
 
 function step(): void {
   const dry = world.drought > 0;
+  attempt?.before(world);
   world.step();
   if (dry && !world.drought) $("news").textContent = t.tools.rainNews;
   log.record(world);
+  if (attempt?.after(world)) { finishChallenge(attempt); return; }
   if (world.count) return;
   setRunning(false);
   setNotes(false);
@@ -114,6 +122,16 @@ function step(): void {
   $("news").textContent = t.emptied;
   // Só leva o foco se não estiver a ser usado noutro controlo.
   if (document.activeElement === document.body || document.activeElement === $("pool")) $("again").focus();
+}
+
+function finishChallenge(a: Attempt): void {
+  setRunning(false);
+  setNotes(false);
+  $("news").textContent = arena.finish(world, a);
+  arena.list(a);
+  arena.goal(world, a);
+  showTool();
+  if (document.activeElement === document.body || document.activeElement === $("pool")) $("result-go").focus();
 }
 
 function advance(now: number): void {
@@ -128,6 +146,7 @@ function advance(now: number): void {
 
 function writeNotes(now: number): void {
   writeTools();
+  arena.goal(world, attempt);
   if (!$("p-species").hidden) {
     tree.update(world);
     $("species-none").hidden = $("species").childElementCount > 0;
@@ -224,7 +243,18 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-pick]")) b.addEven
 /** Rochas tiradas com "Tirar todas", para se poderem repor. */
 let lifted: Uint8Array | null = null;
 
+/** O que ainda se pode gastar; sem desafio não há limites. */
+const left = (): { rocks: number; plants: number; copies: number } => attempt?.left(world) ?? { rocks: Infinity, plants: Infinity, copies: Infinity };
+
 function showTool(): void {
+  // Num desafio só aparecem as ferramentas que ele dá.
+  const budget = attempt?.state === "open" ? attempt.challenge.budget : null, none = budget !== null && !budget.rocks && !budget.plants;
+  $("act").hidden = none;
+  if (none) { $("tools").hidden = true; $("act").setAttribute("aria-expanded", "false"); }
+  const radios = [...document.querySelectorAll<HTMLInputElement>("[name=tool]")];
+  for (const b of radios) b.parentElement!.hidden = budget !== null && (b.value === "sow" ? !budget.plants : b.value !== "look" && !budget.rocks);
+  if (radios.find((b) => b.checked)!.parentElement!.hidden) radios.find((b) => b.value !== "look" && !b.parentElement!.hidden)?.click();
+  $("drought").hidden = budget !== null;
   const open = !$("tools").hidden;
   const tool = open ? (document.querySelector<HTMLInputElement>("[name=tool]:checked")!.value as Tool) : "look";
   view.tool = tool;
@@ -238,13 +268,21 @@ function writeTools(): void {
   if (any) lifted = null;
   $("clear").hidden = !any && !lifted;
   $("clear").textContent = any ? t.tools.clear : t.tools.restore;
+  const { rocks, plants, copies } = left(), count = (label: string, n: number): string => (n === Infinity ? label : t.arena.withLeft(label, number.format(n)));
+  $("l-rock").textContent = count(t.page.rock, rocks);
+  $("l-sow").textContent = count(t.page.sow, plants);
+  $("copies").textContent = count(t.page.copies, copies);
+  $<HTMLButtonElement>("copies").disabled = !inspector.alive || copies <= 0;
   $("drought").textContent = world.drought ? t.tools.endDrought(number.format(world.drought)) : t.tools.drought;
 }
 
 view.onuse = (x, y) => {
-  if (view.tool === "rock") world.paintWall(x, y, true);
+  if (view.tool === "rock") { if (left().rocks > 0) world.paintWall(x, y, true); }
   else if (view.tool === "unrock") for (const dx of [-CELL, 0, CELL]) for (const dy of [-CELL, 0, CELL]) world.paintWall(x + dx, y + dy, false);
-  else if (view.tool === "sow") world.sow(x, y, CELL * 1.5, 6);
+  else if (view.tool === "sow") {
+    const n = Math.min(6, left().plants);
+    if (n > 0) { const sown = world.sow(x, y, CELL * 1.5, n); if (attempt) attempt.plants += sown; }
+  }
 };
 $("act").addEventListener("click", () => {
   $("tools").hidden = !$("tools").hidden;
@@ -266,8 +304,12 @@ $("drought").addEventListener("click", () => {
   writeTools();
 });
 $("copies").addEventListener("click", () => {
+  if (left().copies <= 0) return;
   const n = world.copy(view.chosen, 10);
-  if (n) $("news").textContent = t.copied(n);
+  if (!n) return;
+  if (attempt) attempt.copies++;
+  $("news").textContent = t.copied(n);
+  writeTools();
 });
 
 // ---- Separadores
@@ -337,11 +379,11 @@ async function listSaves(): Promise<void> {
 }
 
 $("keep").addEventListener("click", async () => {
-  try { await saves.keep({ world, log, founders }); said(t.saves.kept); } catch { said(t.saves.full); }
+  try { await saves.keep({ world, log, founders, attempt }); said(t.saves.kept); } catch { said(t.saves.full); }
   await listSaves();
 });
 $("download").addEventListener("click", async () => {
-  const name = `${world.seed.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-${world.tick}.poca`, url = URL.createObjectURL(await saves.pack({ world, log, founders }));
+  const name = `${world.seed.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-${world.tick}.poca`, url = URL.createObjectURL(await saves.pack({ world, log, founders, attempt }));
   const a = document.createElement("a");
   a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -358,14 +400,32 @@ $("file").addEventListener("change", async () => {
 /** Mostra outro mundo e guarda o atual, para nada se perder com um clique. */
 function visit(pond: Pond, news: string): void {
   // Os botões clicados podem desaparecer com o painel ou o aviso: o foco vai para a poça.
-  const lost = document.activeElement?.closest("#ending, aside.open, #back");
-  previous = { world, log, founders };
+  const lost = document.activeElement?.closest("#ending, #result, aside.open, #back");
+  previous = { world, log, founders, attempt };
   enter(pond);
   setNotes(false);
   setRunning(!calm && world.count > 0);
   $("news").textContent = news;
   if (lost) $("pool").focus({ preventScroll: true });
 }
+arena.onplay = (c) => {
+  visit(create(c.seed, c), t.arena.started(t.challenges[c.id].name));
+  setRunning(false);
+  // Se há rochas ou plantas para usar, ficam logo à mão. Em ecrãs pequenos tapariam o objetivo.
+  const small = matchMedia("(max-width: 860px)").matches;
+  if (small !== $("tools").hidden && !$("act").hidden) $("act").click();
+};
+arena.onquit = () => {
+  attempt = null;
+  arena.list(null);
+  arena.goal(world, null);
+  showTool();
+  $("news").textContent = t.arena.quitNews;
+  $("tab-challenges").focus();
+};
+$("result-go").addEventListener("click", () => { if (attempt) arena.onplay(arena.after(attempt)); });
+$("result-stay").addEventListener("click", () => { $("result").hidden = true; setRunning(true); $("pool").focus({ preventScroll: true }); });
+
 const restart = (seed: string): void => visit(create(seed), t.created(seed));
 
 $("birth").addEventListener("submit", (e) => {
@@ -409,6 +469,8 @@ function translate(): void {
   $("species-none").textContent = t.species.none;
   $("saves-news").textContent = "";
   showTool();
+  arena.list(attempt);
+  if (!$("result").hidden && attempt) arena.finish(world, attempt);
   void listSaves();
   notesAt = 0;
 }

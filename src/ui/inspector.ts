@@ -14,6 +14,8 @@ export class Inspector {
   private id = 0;
   private generation = 0;
   private species = "";
+  /** Se a criatura mostrada ainda vive. */
+  alive = false;
   private genes = new Float32Array(GENES);
 
   /** Mostra outra criatura. Devolve false se já não estiver viva. */
@@ -56,7 +58,7 @@ export class Inspector {
     }
     const end = i < 0 && w.obituary?.id === this.id ? w.obituary : null;
     $("c-end").hidden = i >= 0;
-    $<HTMLButtonElement>("copies").disabled = i < 0;
+    this.alive = i >= 0;
     const text = !end ? t.creature.gone : end.killer
       ? t.creature.hunted(number.format(end.killer), number.format(end.tick))
       : t.creature.starved(number.format(end.tick));

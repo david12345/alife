@@ -3,6 +3,7 @@
  *   "POCA" | versão u32 | tamanho do JSON u32 | JSON | dados
  * Um mundo aberto continua exatamente como o original teria continuado.
  */
+import { Attempt } from "./challenges.ts";
 import { GENES } from "./genome.ts";
 import { Chronicle, type Sample } from "./measure.ts";
 import { World } from "./world.ts";
@@ -15,7 +16,7 @@ const kindOf = (a: Typed): Kind => (Object.keys(KINDS) as Kind[]).find((k) => a 
 
 /** Arrays com nome, para gravar e repor sem depender da ordem. */
 export type Arrays = Record<string, Typed>;
-export interface Saved { world: World; log: Chronicle; founders: number[] }
+export interface Saved { world: World; log: Chronicle; founders: number[]; attempt: Attempt | null }
 
 /** O ficheiro não é um mundo, está estragado ou é de outra versão do jogo. */
 export class SnapshotError extends Error {
@@ -23,11 +24,11 @@ export class SnapshotError extends Error {
   constructor(reason: "invalid" | "version") { super(`Mundo gravado: ${reason}`); this.reason = reason; }
 }
 
-export function save({ world, log, founders }: Saved): Uint8Array<ArrayBuffer> {
+export function save({ world, log, founders, attempt }: Saved): Uint8Array<ArrayBuffer> {
   const { state, arrays } = world.export();
   const index = Object.entries(arrays).map(([name, a]) => ({ name, kind: kindOf(a), length: a.length }));
   const samples = log.samples.map((s) => ({ ...s, bands: [...s.bands] }));
-  const json = new TextEncoder().encode(JSON.stringify({ genes: GENES, state, index, founders, every: log.every, samples }));
+  const json = new TextEncoder().encode(JSON.stringify({ genes: GENES, state, index, founders, attempt: attempt?.export(), every: log.every, samples }));
   const out = new Uint8Array(12 + json.length + Object.values(arrays).reduce((n, a) => n + a.byteLength, 0));
   const head = new DataView(out.buffer);
   head.setUint32(0, MAGIC, true); head.setUint32(4, VERSION, true); head.setUint32(8, json.length, true);
@@ -67,7 +68,7 @@ export function load(bytes: Uint8Array): Saved {
       species: (s.species as [number, number][]).map(([id, n]) => [finite(id), finite(n)]),
       traits: (s.traits as Sample["traits"]).map((v) => ({ mean: finite(v.mean), low: finite(v.low), high: finite(v.high) })),
     });
-    return { world, log, founders: (meta.founders as unknown[]).map(finite) };
+    return { world, log, founders: (meta.founders as unknown[]).map(finite), attempt: Attempt.import(meta.attempt) };
   } catch (e) {
     throw e instanceof SnapshotError ? e : new SnapshotError("invalid");
   }
