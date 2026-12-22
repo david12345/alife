@@ -21,7 +21,7 @@ const decimal = new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 1, maxim
 const BODIES = [
   { k: SIZE, name: "Tamanho", show: (v: number) => decimal.format(v) },
   { k: SPEED, name: "Velocidade máxima", show: (v: number) => decimal.format(v) },
-  { k: RANGE, name: "Alcance da visão", show: (v: number) => decimal.format(v) },
+  { k: RANGE, name: "Alcance da visão", show: (v: number) => number.format(Math.round(v)) },
   { k: FOV, name: "Abertura da visão", show: (v: number) => `${Math.round((v * 180) / Math.PI)}°` },
   { k: INVEST, name: "Energia dada à cria", show: (v: number) => `${Math.round(v * 100)}%` },
 ].map((t) => {
@@ -35,18 +35,26 @@ const BODIES = [
   return { ...t, value, spread, founder };
 });
 
-let world: World, log: Chronicle;
+interface Pond { world: World; log: Chronicle; founders: number[] }
+let world: World, log: Chronicle, founders: number[];
+let previous: Pond | null = null;
 let running = !calm, speed = 1, owed = 0, last = 0, notesAt = 0, rateAt = 0, rateTick = 0, rate = 0;
 
-function create(seed: string): void {
-  world = new World(seed);
-  log = new Chronicle();
-  log.record(world);
-  for (const t of BODIES) t.founder.style.left = `${traitStats(world, t.k).mean * 100}%`;
-  owed = 0; rateTick = 0; rateAt = performance.now(); rate = 0; notesAt = 0;
-  seedInput.value = seed;
-  history.replaceState(null, "", `#${encodeURIComponent(seed)}`);
-  $("ending").hidden = true;
+function create(seed: string): Pond {
+  const w = new World(seed), history = new Chronicle();
+  history.record(w);
+  return { world: w, log: history, founders: BODIES.map((t) => traitStats(w, t.k).mean) };
+}
+
+function enter(pond: Pond): void {
+  ({ world, log, founders } = pond);
+  BODIES.forEach((t, n) => { t.founder.style.left = `${founders[n]! * 100}%`; });
+  owed = 0; rateTick = world.tick; rateAt = performance.now(); rate = 0; notesAt = 0;
+  seedInput.value = world.seed;
+  showSeedError(false);
+  history.replaceState(null, "", `#${encodeURIComponent(world.seed)}`);
+  $("ending").hidden = world.count > 0;
+  $("back").hidden = !previous;
   view.enter(world);
 }
 
@@ -57,7 +65,7 @@ function randomSeed(): string {
 
 function setRunning(on: boolean): void {
   running = on;
-  $("play").textContent = on ? "Pausar" : "Continuar";
+  $("play").textContent = on ? "Pausar" : world.tick ? "Continuar" : "Começar";
 }
 
 function step(): void {
@@ -65,8 +73,12 @@ function step(): void {
   log.record(world);
   if (world.count) return;
   setRunning(false);
+  setNotes(false);
   $("ending-text").textContent = `A última criatura morreu no passo ${number.format(world.tick)}. Com outra semente, o terreno e os fundadores mudam.`;
   $("ending").hidden = false;
+  $("news").textContent = "A poça ficou vazia.";
+  // Só leva o foco se não estiver a ser usado noutro controlo.
+  if (document.activeElement === document.body || document.activeElement === $("pool")) $("again").focus();
 }
 
 function advance(now: number): void {
@@ -88,12 +100,12 @@ function writeNotes(now: number): void {
   $("n-plants").textContent = number.format(world.plants);
   $("n-generation").textContent = decimal.format(meanGeneration(world));
   $("clock").textContent = `Passo ${number.format(world.tick)}${running && rate ? `, a ${decimal.format(rate)}×` : ""}`;
-  for (const t of BODIES) {
+  BODIES.forEach((t, n) => {
     const s = traitStats(world, t.k);
-    t.value.textContent = world.count ? t.show(trait(t.k, s.mean)) : "";
+    t.value.textContent = world.count ? `era ${t.show(trait(t.k, founders[n]!))}, agora ${t.show(trait(t.k, s.mean))}` : "";
     t.spread.style.left = `${s.low * 100}%`;
     t.spread.style.width = `${(s.high - s.low) * 100}%`;
-  }
+  });
 }
 
 function frame(now: number): void {
@@ -109,15 +121,42 @@ $("speed").addEventListener("change", (e) => { speed = Number((e.target as HTMLI
 $("closer").addEventListener("click", () => view.magnify(1.4));
 $("farther").addEventListener("click", () => view.magnify(1 / 1.4));
 $("whole").addEventListener("click", () => view.whole());
-const restart = (seed: string): void => { create(seed); setRunning(true); };
-$("birth").addEventListener("submit", (e) => { e.preventDefault(); const s = seedInput.value.trim(); if (s) restart(s); });
-for (const id of ["fresh", "again"]) $(id).addEventListener("click", () => restart(randomSeed()));
-$("show-notes").addEventListener("click", (e) => {
-  const open = $("notes").classList.toggle("open"), b = e.currentTarget as HTMLElement;
-  b.setAttribute("aria-expanded", String(open));
-  b.textContent = open ? "Fechar" : "Dados";
+function showSeedError(on: boolean): void {
+  $("seed-error").hidden = !on;
+  seedInput.setAttribute("aria-invalid", String(on));
+}
+
+function setNotes(open: boolean): void {
+  $("notes").classList.toggle("open", open);
+  $("show-notes").setAttribute("aria-expanded", String(open));
+  $("show-notes").textContent = open ? "Fechar" : "Dados";
+}
+
+/** Mostra outro mundo e guarda o atual, para nada se perder com um clique. */
+function visit(pond: Pond, news: string): void {
+  // Os botões clicados podem desaparecer com o painel ou o aviso: o foco vai para a poça.
+  const lost = document.activeElement?.closest("#ending, aside.open, #back");
+  previous = { world, log, founders };
+  enter(pond);
+  setNotes(false);
+  setRunning(!calm && world.count > 0);
+  $("news").textContent = news;
+  if (lost) $("pool").focus({ preventScroll: true });
+}
+const restart = (seed: string): void => visit(create(seed), `Mundo ${seed} criado.`);
+
+$("birth").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const seed = seedInput.value.trim();
+  showSeedError(!seed);
+  if (seed) restart(seed); else seedInput.focus();
 });
+seedInput.addEventListener("input", () => { if (seedInput.value.trim()) showSeedError(false); });
+$("back").addEventListener("click", () => { if (previous) visit(previous, `De volta ao mundo ${previous.world.seed}.`); });
+for (const id of ["fresh", "again"]) $(id).addEventListener("click", () => restart(randomSeed()));
+$("show-notes").addEventListener("click", () => setNotes(!$("notes").classList.contains("open")));
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("notes").classList.contains("open")) { setNotes(false); $("show-notes").focus(); return; }
   if (e.code !== "Space" || (e.target as HTMLElement).closest("button, input")) return;
   e.preventDefault();
   if (world.count) setRunning(!running);
@@ -128,6 +167,6 @@ function seedFromUrl(): string {
 }
 addEventListener("hashchange", () => { const s = seedFromUrl(); if (s && s !== world.seed) restart(s); });
 
-create(seedFromUrl() || randomSeed());
+enter(create(seedFromUrl() || randomSeed()));
 setRunning(running);
 requestAnimationFrame((now) => { last = now; frame(now); });

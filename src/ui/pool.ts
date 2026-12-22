@@ -102,20 +102,32 @@ export class PoolView {
 
   private listen(): void {
     const c = this.canvas, touches = new Map<number, { x: number; y: number }>();
+    // Dois toques aproximam nesse ponto: dá para chegar a todo o lado sem arrastar.
+    let tap = { x: 0, y: 0, at: -Infinity }, moved = 0;
     const gap = (): number => {
       const [a, b] = [...touches.values()];
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
-    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); });
+    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); moved = touches.size ? Infinity : 0; touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); });
     c.addEventListener("pointermove", (e) => {
       const last = touches.get(e.pointerId);
       if (!last) return;
       const before = gap(), n = touches.size;
+      moved += Math.hypot(last.x - e.offsetX, last.y - e.offsetY);
       this.move((last.x - e.offsetX) / n, (last.y - e.offsetY) / n);
       touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       if (before > 0) this.magnify(gap() / before, e.offsetX, e.offsetY);
     });
     for (const end of ["pointerup", "pointercancel"] as const) c.addEventListener(end, (e) => touches.delete(e.pointerId));
+    c.addEventListener("pointerup", (e) => {
+      if (moved > 10) { tap.at = -Infinity; return; }
+      const twice = e.timeStamp - tap.at < 350 && Math.hypot(tap.x - e.offsetX, tap.y - e.offsetY) < 30;
+      if (twice) {
+        this.move(e.offsetX - c.clientWidth / 2, e.offsetY - c.clientHeight / 2);
+        this.magnify(2);
+      }
+      tap = { x: e.offsetX, y: e.offsetY, at: twice ? -Infinity : e.timeStamp };
+    });
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
       const lines = e.deltaMode === 1 ? 16 : 1;
