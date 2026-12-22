@@ -1,18 +1,17 @@
 import { BODY, DIET, EYES, GENES, HIDDEN, INPUTS, OUTPUTS, SIGNALS } from "../engine/genome.ts";
 import { dietClass, maxEnergy, type World } from "../engine/world.ts";
+import { number, t } from "./i18n.ts";
 import { portrait } from "./pool.ts";
-import { number } from "./tide.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
-const KINDS = ["Herbívora", "Omnívora", "Carnívora"] as const;
-const SIGHTS = ["Planta", "Criatura", "Carne", "Perigo"] as const;
-const SENSES = ["Energia", "Velocidade", "Cheiro esq.", "Cheiro dir.", "Dor"] as const;
+const kindOf = (body: Float32Array): string => t.kinds[dietClass(body[DIET]!)]!;
 const INK = "#0c2f38", QUIET = "#48656b", IDLE = "#bfd3cf", PLUS = "#0b7a75", MINUS = "#c4145c";
 const MAX_PORTRAITS = 6;
 
 /** Painel de uma criatura: estado, cérebro ao vivo e antepassados. */
 export class Inspector {
   private id = 0;
+  private generation = 0;
   private genes = new Float32Array(GENES);
 
   /** Mostra outra criatura. Devolve false se já não estiver viva. */
@@ -23,12 +22,19 @@ export class Inspector {
     w.obituary = null;
     w.mind.input.fill(0); w.mind.hidden.fill(0); w.mind.output.fill(0);
     this.genes = w.genes.slice(i * GENES, (i + 1) * GENES);
-    $("c-name").textContent = `Criatura ${number.format(id)}`;
-    $("c-kind").textContent = `${KINDS[dietClass(this.genes[DIET]!)]}, ${w.generation[i] ? `${number.format(w.generation[i]!)}.ª geração` : "fundadora"}`;
+    this.generation = w.generation[i]!;
     $("c-portrait").replaceChildren(portrait(this.genes, 1));
+    this.write(w);
+    return true;
+  }
+
+  /** Escreve os textos do painel; também serve para mudar de idioma. */
+  write(w: World): void {
+    if (!this.id) return;
+    $("c-name").textContent = t.creature.name(number.format(this.id));
+    $("c-kind").textContent = t.creature.kind(kindOf(this.genes), this.generation ? number.format(this.generation) : null);
     this.drawFamily(w);
     this.update(w);
-    return true;
   }
 
   close(w: World): void { this.id = w.watch = 0; }
@@ -46,9 +52,9 @@ export class Inspector {
     }
     const end = i < 0 && w.obituary?.id === this.id ? w.obituary : null;
     $("c-end").hidden = i >= 0;
-    const text = !end ? "Já não está viva." : end.killer
-      ? `Foi caçada pela criatura ${number.format(end.killer)} no passo ${number.format(end.tick)}.`
-      : `Morreu de fome ou velhice no passo ${number.format(end.tick)}.`;
+    const text = !end ? t.creature.gone : end.killer
+      ? t.creature.hunted(number.format(end.killer), number.format(end.tick))
+      : t.creature.starved(number.format(end.tick));
     // Só escreve quando muda, para o leitor de ecrã não repetir.
     if (i < 0 && $("c-end").textContent !== text) $("c-end").textContent = text;
     this.drawBrain(w);
@@ -60,14 +66,14 @@ export class Inspector {
     const stops = Array.from({ length: n }, (_, s) => line[n > 1 ? Math.round((s * (line.length - 1)) / (n - 1)) : 0]!);
     $("c-family").replaceChildren(...stops.map((a) => {
       const li = document.createElement("li"), label = document.createElement("span");
-      label.textContent = a.generation ? `${a.generation}.ª` : "Início";
+      label.textContent = a.generation ? t.creature.generation(a.generation) : t.creature.first;
       li.append(portrait(a.body, 0.6), label);
-      li.title = `Criatura ${number.format(a.id)}, ${KINDS[dietClass(a.body[DIET]!)]!.toLowerCase()}, nascida no passo ${number.format(a.born)}`;
+      li.title = t.creature.ancestor(number.format(a.id), kindOf(a.body).toLowerCase(), number.format(a.born));
       return li;
     }));
-    const first = line[0]!, now = line.at(-1)!, kind = (b: Float32Array): string => KINDS[dietClass(b[DIET]!)]!.toLowerCase();
-    $("c-origin").textContent = line.length === 1 ? "É uma fundadora: não tem antepassados."
-      : `Descende de uma fundadora ${kind(first.body)}${kind(first.body) === kind(now.body) ? "" : " e tornou-se " + kind(now.body)}.`;
+    const first = line[0]!, now = line.at(-1)!;
+    $("c-origin").textContent = line.length === 1 ? t.creature.founder
+      : t.creature.origin(kindOf(first.body).toLowerCase(), kindOf(now.body).toLowerCase());
   }
 
   private drawBrain(w: World): void {
@@ -104,13 +110,17 @@ export class Inspector {
     for (let k = 0; k < shown; k++) node(inputAt(k), input[k]!, 4.5);
     for (let h = 0; h < HIDDEN; h++) node(hiddenAt(h), hidden[h]!, 6);
     g.fillStyle = QUIET;
-    [...SIGHTS, ...SENSES].forEach((name, n) => g.fillText(name, 0, 7 + n * row));
-    const acts = [Math.abs(output[0]!) < 0.1 ? "Em frente" : output[0]! < 0 ? "Vira à esq." : "Vira à dir.", `Avança ${Math.round(output[1]! * 100)}%`, "Reproduz", "Ataca"];
+    [...t.brain.sights, ...t.brain.senses].forEach((name, n) => g.fillText(name, 0, 7 + n * row));
+    const acts = [
+      Math.abs(output[0]!) < 0.1 ? t.brain.ahead : output[0]! < 0 ? t.brain.left : t.brain.right,
+      t.brain.thrust(Math.round(output[1]! * 100)),
+      t.brain.breed[output[2]! > 0 ? 1 : 0]!, t.brain.attack[output[3]! > 0 ? 1 : 0]!,
+    ];
     acts.forEach((name, o) => {
       const at = outputAt(o), on = o < 2 || output[o]! > 0;
       node(at, output[o]!, 7);
       g.fillStyle = on ? INK : QUIET; g.font = `${on ? 600 : 400} 13px 'Familjen Grotesk Variable', sans-serif`;
-      g.fillText(on ? name : `Não ${name.toLowerCase()}`, at[0] + 11, at[1]);
+      g.fillText(name, at[0] + 11, at[1]);
     });
   }
 }

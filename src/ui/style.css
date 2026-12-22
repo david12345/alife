@@ -57,7 +57,8 @@ form label { font-weight: 600; }
 #seed-error { font-weight: 600; color: #a30f2d; }
 [aria-invalid=true] { outline: 2px solid #a30f2d; }
 .seed input { flex: 1; height: 44px; padding: 0 12px; border: 1px solid #6d8a8d; border-radius: 6px; background: var(--shell); }
-#fresh, #back { padding: 0; background: none; color: var(--anemone); text-decoration: underline; text-underline-offset: 4px; }
+#language { align-self: flex-end; margin: -12px 0 -36px; z-index: 1; }
+#fresh, #back, #language { padding: 0; background: none; color: var(--anemone); text-decoration: underline; text-underline-offset: 4px; }
 .census { margin: 0; display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 12px; font-variant-numeric: tabular-nums; }
 .census div { display: flex; flex-direction: column-reverse; }
 .census dt { font-size: 14px; color: var(--quiet); }
@@ -100,6 +101,7 @@ form label { font-weight: 600; }
 .founder, .k-then { width: 3px; background: var(--ink); }
 .founder { top: 0; height: 16px; margin-left: -1.5px; box-shadow: 0 0 0 2px var(--foam); }
 .key { font-size: 14px; color: var(--quiet); display: grid; gap: 4px; }
+.key b { font-weight: 400; }
 .key i { display: inline-block; vertical-align: -1px; margin-right: 8px; }
 #traits + .key .k-then { margin-right: 15.5px; }
 .k-now { width: 18px; height: 8px; border-radius: 4px; }

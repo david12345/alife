@@ -1,21 +1,18 @@
 import { BANDS, type Chronicle, type Sample } from "../engine/measure.ts";
+import { language, number, t } from "./i18n.ts";
 import { skin } from "./pool.ts";
 
-export const number = new Intl.NumberFormat("pt-PT", { useGrouping: "always" } as Intl.NumberFormatOptions);
 const AXIS = 44;
 const sum = (s: ArrayLike<number>): number => Array.prototype.reduce.call(s, (a, b) => (a as number) + (b as number), 0) as number;
 
-/** Cores das dietas, escolhidas para se distinguirem também com daltonismo. */
-export const DIETS = [
-  { name: "herbívoras", color: "#199e70" },
-  { name: "omnívoras", color: "#9085e9" },
-  { name: "carnívoras", color: "#d95926" },
-] as const;
+/** Cores de herbívoras, omnívoras e carnívoras, escolhidas para se distinguirem também com daltonismo. */
+export const DIET_COLORS = ["#199e70", "#9085e9", "#d95926"] as const;
 
 interface Layer { color: string; value: (s: Sample) => number }
 export interface Chart {
-  name: string;
-  note: string;
+  /** Funções, porque o idioma pode mudar. */
+  name: () => string;
+  note: () => string;
   /** Camadas empilhadas a partir de zero... */
   layers?: Layer[];
   /** ...ou um intervalo com a média, para um gene do corpo. */
@@ -25,24 +22,24 @@ export interface Chart {
 
 export const POPULATION: Chart[] = [
   {
-    name: "População por cor", note: "Cores próximas são parentes prováveis.",
+    name: () => t.charts.colour, note: () => t.charts.colourNote,
     layers: Array.from({ length: BANDS }, (_, b) => ({ color: skin((b + 0.5) / BANDS, 0.74, 0.16), value: (s: Sample) => s.bands[b]! })),
-    tell: (s) => `${number.format(sum(s.bands))} criaturas`,
+    tell: (s) => t.charts.creatures(number.format(sum(s.bands))),
   },
   {
-    name: "População por dieta", note: "De baixo para cima: herbívoras, omnívoras e carnívoras.",
-    layers: DIETS.map((d, k) => ({ color: d.color, value: (s: Sample) => s.diets[k]! })),
-    tell: (s) => DIETS.map((d, k) => `${number.format(s.diets[k]!)} ${d.name}`).join(", "),
+    name: () => t.charts.diet, note: () => t.charts.dietNote,
+    layers: DIET_COLORS.map((color, k) => ({ color, value: (s: Sample) => s.diets[k]! })),
+    tell: (s) => s.diets.map((n, k) => `${number.format(n)} ${t.diets[k]!.toLowerCase()}`).join(", "),
   },
   {
-    name: "Carnívoras", note: "Só quem vive de carne, noutra escala para se verem os altos e baixos.",
-    layers: [{ color: DIETS[2].color, value: (s) => s.diets[2] }],
-    tell: (s) => `${number.format(s.diets[2])} carnívoras`,
+    name: () => t.charts.hunters, note: () => t.charts.huntersNote,
+    layers: [{ color: DIET_COLORS[2], value: (s) => s.diets[2] }],
+    tell: (s) => `${number.format(s.diets[2])} ${t.diets[2]!.toLowerCase()}`,
   },
   {
-    name: "Plantas", note: "Descem quando há muitas herbívoras.",
+    name: () => t.charts.plants, note: () => t.charts.plantsNote,
     layers: [{ color: "#a9cf3f", value: (s) => s.plants }],
-    tell: (s) => `${number.format(s.plants)} plantas`,
+    tell: (s) => t.charts.plantCount(number.format(s.plants)),
   },
 ];
 
@@ -82,7 +79,7 @@ export class Tide {
     const c = this.canvas, g = c.getContext("2d")!, dpr = Math.min(2, devicePixelRatio || 1);
     const w = c.clientWidth, h = c.clientHeight, rows = log.samples, chart = this.chart;
     // Só redesenha quando algo muda: isto é chamado em todos os fotogramas.
-    const state = [chart.name, log.id, rows.length, log.every, this.at, w, h, dpr].join();
+    const state = [chart.name(), language, log.id, rows.length, log.every, this.at, w, h, dpr].join();
     if (state === this.drawn) return;
     this.drawn = state;
     this.count = rows.length;
@@ -120,8 +117,8 @@ export class Tide {
       g.fillText(spread ? spread.show(v) : number.format(v), plot + 8, Math.min(h - 7, y(v)));
     }
     const i = Math.round((this.at ?? 1) * (rows.length - 1));
-    const text = `Passo ${number.format(i * log.every)}: ${chart.tell(rows[i]!)}`;
-    c.setAttribute("aria-label", `História: ${chart.name}`);
+    const text = t.charts.reading(number.format(i * log.every), chart.tell(rows[i]!));
+    c.setAttribute("aria-label", t.charts.label(chart.name()));
     c.setAttribute("aria-valuemax", String((rows.length - 1) * log.every));
     c.setAttribute("aria-valuenow", String(i * log.every));
     c.setAttribute("aria-valuetext", text);
