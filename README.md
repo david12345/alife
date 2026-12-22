@@ -14,6 +14,8 @@ npm run survey -- --seeds 12 --ticks 6000   # mede muitos mundos sem gráficos
 
 Requer Node 22.18 ou mais recente.
 
+Cada alteração no `main` é testada e publicada em https://david12345.github.io/alife/.
+
 ## Como funciona
 
 - **Mundo** (`src/engine/world.ts`): um toro onde as plantas crescem conforme a fertilidade do
