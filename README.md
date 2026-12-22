@@ -43,8 +43,8 @@ Requer Node 22.18 ou mais recente.
 Tocar numa criatura abre o inspetor: cérebro ao vivo, campo de visão e antepassados
 (`src/engine/ancestry.ts`). Observar não altera a simulação.
 
-A interface existe em português e inglês (`src/ui/i18n.ts`). Segue o idioma do browser até se escolher
-outro. Os textos fixos do HTML ligam-se por `data-t`.
+A interface existe em português e inglês (`src/ui/i18n.ts`). Segue o `?lang=pt|en` do endereço, depois a escolha guardada e, sem nenhum, o idioma do browser.
+Os textos fixos do HTML ligam-se por `data-t`.
 
 O `survey` diz se cada mundo sobreviveu, quão variado ficou e se evoluiu. Para isso, a coluna
 `vs fund.` põe descendentes e fundadores aleatórios num mundo novo, em número igual, e mostra

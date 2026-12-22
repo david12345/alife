@@ -312,4 +312,12 @@ export function setLanguage(next: Language): void {
 function saved(): string | null {
   try { return localStorage.getItem(STORE); } catch { return null; }
 }
-use(typeof document === "undefined" ? "pt" : pickLanguage(saved(), navigator.languages));
+/** ?lang=pt ou ?lang=en no endereço (o portal de jogos passa assim o idioma) vale mais do que a escolha guardada. */
+function fromAddress(): string | null {
+  try { return new URLSearchParams(location.search).get("lang"); } catch { return null; }
+}
+function first(): Language {
+  const asked = fromAddress();
+  return pickLanguage(asked === "pt" || asked === "en" ? asked : saved(), navigator.languages);
+}
+use(typeof document === "undefined" ? "pt" : first());
