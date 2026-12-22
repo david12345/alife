@@ -1,5 +1,6 @@
 import { BODY, DIET, GENES, HUE } from "./genome.ts";
 import { Rng } from "./math.ts";
+import { NOTABLE, type Species } from "./species.ts";
 import { World, dietClass } from "./world.ts";
 
 export interface TraitStats { mean: number; low: number; high: number }
@@ -19,6 +20,11 @@ export function diets(w: World): [number, number, number] {
   const n: [number, number, number] = [0, 0, 0];
   for (let i = 0; i < w.count; i++) n[dietClass(w.gene(i, DIET)) as 0 | 1 | 2]++;
   return n;
+}
+
+/** Espécies com pelo menos NOTABLE criaturas, da maior para a menor. */
+export function livingSpecies(w: World): Species[] {
+  return [...w.taxonomy.all.values()].filter((s) => s.count >= NOTABLE).sort((a, b) => b.count - a.count || a.id - b.id);
 }
 
 export function meanGeneration(w: World): number {
@@ -70,6 +76,9 @@ export interface Sample {
   bands: Uint16Array;
   diets: [number, number, number];
   plants: number;
+  drought: boolean;
+  /** Espécies com pelo menos NOTABLE criaturas: id e quantidade. */
+  species: [number, number][];
   /** Um por gene do corpo, sem a cor. */
   traits: TraitStats[];
 }
@@ -85,7 +94,7 @@ export class Chronicle {
     if (w.tick % this.every) return;
     const bands = new Uint16Array(BANDS);
     for (let i = 0; i < w.count; i++) bands[Math.min(BANDS - 1, Math.floor(w.gene(i, HUE) * BANDS))]!++;
-    this.samples.push({ bands, diets: diets(w), plants: w.plants, traits: Array.from({ length: HUE }, (_, k) => traitStats(w, k)) });
+    this.samples.push({ bands, diets: diets(w), plants: w.plants, drought: w.drought > 0, species: livingSpecies(w).map((s) => [s.id, s.count]), traits: Array.from({ length: HUE }, (_, k) => traitStats(w, k)) });
     if (this.samples.length > LIMIT) {
       let n = 0;
       for (let i = 0; i < this.samples.length; i += 2) this.samples[n++] = this.samples[i]!;

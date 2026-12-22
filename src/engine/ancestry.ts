@@ -23,6 +23,17 @@ export class Ancestry {
     return line;
   }
 
+  /** Colunas até ao id `last`, inclusive. */
+  export(last: number): { parent: Uint32Array; born: Uint32Array; generation: Uint32Array; body: Uint8Array } {
+    const n = last + 1;
+    return { parent: this.parent.slice(0, n), born: this.born.slice(0, n), generation: this.generation.slice(0, n), body: this.body.slice(0, n * BODY) };
+  }
+
+  import(from: { parent: Uint32Array; born: Uint32Array; generation: Uint32Array; body: Uint8Array }): void {
+    while (this.parent.length < from.parent.length) this.grow();
+    this.parent.set(from.parent); this.born.set(from.born); this.generation.set(from.generation); this.body.set(from.body);
+  }
+
   private grow(): void {
     const n = this.parent.length * 2;
     const wider = <T extends Uint32Array | Uint8Array>(old: T, size: number): T => {

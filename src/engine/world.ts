@@ -1,6 +1,8 @@
 import { Ancestry } from "./ancestry.ts";
 import { BODY, DIET, EYES, FOV, GENES, HIDDEN, HUE, INPUTS, INVEST, OUTPUTS, RANGE, SIGNALS, SIZE, SPEED, mutate, randomGenome, trait } from "./genome.ts";
 import { Rng, TAU, atan2, cos, sin, tanh } from "./math.ts";
+import { SnapshotError, type Arrays } from "./snapshot.ts";
+import { Taxonomy, type Species } from "./species.ts";
 
 /** O mundo é um toro: quem sai por um lado entra pelo outro. */
 export const WIDTH = 2560, HEIGHT = 1600;
@@ -48,6 +50,12 @@ export const RULES = {
   tide: 1200,
   /** Larvas por maré, para cada uma das três dietas. */
   larvae: 5,
+  /** Uma seca dura este número de passos... */
+  drought: 1500,
+  /** ...deixa germinar só esta fração das plantas... */
+  parched: 0.15,
+  /** ...e seca até este número de plantas por passo. */
+  wither: 3,
 };
 
 /** Larvas guardadas para cada dieta. */
@@ -58,6 +66,12 @@ export interface WorldOptions {
   genomes?: Float32Array;
   /** Etiqueta hereditária de cada genoma inicial. */
   tags?: Uint8Array;
+}
+
+export interface WorldState {
+  seed: string; tick: number; births: number; deaths: number; kills: number; arrivals: number;
+  count: number; plants: number; meat: number; drought: number; nextId: number; nextSpecies: number; rng: number[];
+  species: (Omit<Species, "body" | "type"> & { body: number[]; type: boolean })[];
 }
 
 export class World {
@@ -97,6 +111,8 @@ export class World {
   readonly generation = new Uint32Array(MAX_CREATURES);
   readonly id = new Uint32Array(MAX_CREATURES);
   readonly tag = new Uint8Array(MAX_CREATURES);
+  readonly species = new Uint32Array(MAX_CREATURES);
+  readonly taxonomy = new Taxonomy();
   readonly genes = new Float32Array(MAX_CREATURES * GENES);
 
   plants = 0;
@@ -108,6 +124,13 @@ export class World {
   readonly meatEnergy = new Float32Array(MAX_MEAT);
   /** Fertilidade de cada célula, em [0, 1]. */
   readonly fertility = new Float32Array(COLS * ROWS);
+  /** 1 nas células com rocha. */
+  readonly wall = new Uint8Array(COLS * ROWS);
+  /** Muda sempre que as rochas mudam, para quem as desenha. */
+  wallVersion = 0;
+  private walls = 0;
+  /** Passos de seca que faltam. */
+  drought = 0;
 
   private readonly rng: Rng;
   private nextId = 1;
@@ -116,6 +139,10 @@ export class World {
   private readonly larvaParent = new Uint32Array(3 * BROOD);
   private readonly larvaGeneration = new Uint32Array(3 * BROOD);
   private readonly larvaTag = new Uint8Array(3 * BROOD);
+  private readonly larvaSpecies = new Uint32Array(3 * BROOD);
+  /** Onde nasceu: a maré devolve-a para ali perto. */
+  private readonly larvaX = new Float32Array(3 * BROOD);
+  private readonly larvaY = new Float32Array(3 * BROOD);
   private readonly plantHead = new Int32Array(COLS * ROWS);
   private readonly plantNext = new Int32Array(MAX_PLANTS);
   private readonly plantCount = new Uint8Array(COLS * ROWS);
@@ -136,15 +163,14 @@ export class World {
     this.rng = new Rng(seed);
     this.shapeLand();
     for (let i = 0; i < 200_000 && this.plants < RULES.startPlants; i++) this.sprout();
-    const given = options.genomes ? options.genomes.length / GENES : 0;
-    const founders = Math.min(MAX_CREATURES, given || RULES.founders);
+    const founders = Math.min(MAX_CREATURES, options.genomes ? options.genomes.length / GENES : RULES.founders);
     for (let i = 0; i < founders; i++) {
       if (options.genomes) this.genes.set(options.genomes.subarray(i * GENES, (i + 1) * GENES), i * GENES);
       else randomGenome(this.genes, i * GENES, this.rng, RULES.hunters);
       this.place(i, this.rng.next() * WIDTH, this.rng.next() * HEIGHT);
       this.energy[i] = maxEnergy(this.radius(i)) * 0.6;
       this.tag[i] = options.tags?.[i] ?? 0;
-      this.christen(i, 0, 0);
+      this.christen(i, 0, 0, this.taxonomy.found(this.genes, i * GENES, 0));
       this.count++;
     }
   }
@@ -153,16 +179,159 @@ export class World {
   radius(i: number): number { return trait(SIZE, this.gene(i, SIZE)); }
 
   step(): void {
-    for (let i = 0; i < RULES.sprouts; i++) this.sprout();
+    const sprouts = this.drought ? RULES.sprouts * RULES.parched : RULES.sprouts;
+    for (let i = 0; i < sprouts; i++) this.sprout();
+    if (this.drought) { this.wither(); this.drought--; }
     this.indexBodies();
     // Quem nasce neste passo só começa a agir no seguinte.
     const n = this.count;
     for (let i = 0; i < n; i++) this.live(i);
     this.bury();
     this.clearEaten();
-    this.rotMeat();
+    this.indexMeat(RULES.rot);
     this.tick++;
     if (this.tick % RULES.tide === 0) this.bringLarvae();
+  }
+
+  /** Começa uma seca, ou acaba a que estiver a decorrer. */
+  setDrought(on: boolean): void { this.drought = on ? RULES.drought : 0; }
+
+  /** Põe ou tira rocha à volta de um ponto. As plantas tapadas morrem; as criaturas podem sair. */
+  paintWall(x: number, y: number, on: boolean): void {
+    const cell = cellAt(wrap(x, WIDTH), wrap(y, HEIGHT));
+    if (this.wall[cell] === Number(on)) return;
+    this.wall[cell] = Number(on);
+    this.walls += on ? 1 : -1;
+    this.wallVersion++;
+    if (!on) return;
+    for (let p = this.plantHead[cell]!; p >= 0; p = this.plantNext[p]!) this.eaten[p] = 1;
+    this.plantCount[cell] = 0;
+    this.clearEaten();
+  }
+
+  clearWalls(): void {
+    this.wall.fill(0);
+    this.walls = 0;
+    this.wallVersion++;
+  }
+
+  /** Semeia plantas num círculo, onde couberem. */
+  sow(x: number, y: number, radius: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const dx = (this.rng.next() * 2 - 1) * radius, dy = (this.rng.next() * 2 - 1) * radius;
+      if (dx * dx + dy * dy < radius * radius) this.plant(wrap(x + dx, WIDTH), wrap(y + dy, HEIGHT));
+    }
+  }
+
+  /** Junta cópias de uma criatura viva, à volta dela. Devolve quantas couberam. */
+  copy(id: number, n: number): number {
+    const from = this.id.subarray(0, this.count).indexOf(id);
+    if (from < 0) return 0;
+    let made = 0;
+    for (; made < n && this.count < MAX_CREATURES; made++) {
+      const i = this.count++;
+      this.genes.copyWithin(i * GENES, from * GENES, (from + 1) * GENES);
+      this.settle(i, this.x[from]!, this.y[from]!, 90);
+      this.tag[i] = this.tag[from]!;
+      this.christen(i, id, this.generation[from]!, this.species[from]!);
+      this.arrivals++;
+    }
+    return made;
+  }
+
+  /** Colunas das criaturas, pelo nome. */
+  private columns(): Arrays {
+    const { x, y, dirX, dirY, velocity, energy, turn, thrust, breed, strike, pain, prey, children, killer, age, generation, id, tag, species } = this;
+    return { x, y, dirX, dirY, velocity, energy, turn, thrust, breed, strike, pain, prey, children, killer, age, generation, id, tag, species };
+  }
+  /** Arrays de tamanho fixo. */
+  private tables(): Arrays {
+    const { fertility, wall, larvaGenes, larvaParent, larvaGeneration, larvaTag, larvaSpecies, larvaX, larvaY } = this;
+    return { fertility, wall, larvaGenes, larvaParent, larvaGeneration, larvaTag, larvaSpecies, larvaX, larvaY };
+  }
+
+  /** Estado completo entre dois passos. */
+  export(): { state: WorldState; arrays: Arrays } {
+    const { seed, tick, births, deaths, kills, arrivals, count, plants, meat, drought, nextId } = this;
+    const kinds = [...this.taxonomy.all.values()], types = kinds.filter((s) => s.type);
+    const arrays: Arrays = { genes: this.genes.slice(0, count * GENES) };
+    for (const [name, a] of Object.entries(this.columns())) arrays[name] = a.slice(0, count);
+    for (const [name, a] of Object.entries(this.tables())) arrays[name] = a.slice();
+    arrays.plantX = this.plantX.slice(0, plants); arrays.plantY = this.plantY.slice(0, plants);
+    arrays.meatX = this.meatX.slice(0, meat); arrays.meatY = this.meatY.slice(0, meat); arrays.meatEnergy = this.meatEnergy.slice(0, meat);
+    const line = this.ancestry.export(nextId - 1);
+    arrays.lineParent = line.parent; arrays.lineBorn = line.born; arrays.lineGeneration = line.generation; arrays.lineBody = line.body;
+    arrays.types = new Float32Array(types.length * GENES);
+    types.forEach((s, n) => arrays.types!.set(s.type!, n * GENES));
+    return {
+      state: {
+        seed, tick, births, deaths, kills, arrivals, count, plants, meat, drought, nextId, rng: this.rng.state, nextSpecies: this.taxonomy.nextId,
+        species: kinds.map((s) => ({ ...s, body: [...s.body], type: s.type !== null })),
+      },
+      arrays,
+    };
+  }
+
+  static import(state: WorldState, arrays: Arrays): World {
+    const w = new World(String(state.seed).slice(0, 40), { genomes: new Float32Array(0) });
+    const whole = (v: unknown, most = 0xffffffff): number => {
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > most) throw new SnapshotError("invalid");
+      return v;
+    };
+    const fill = (to: Arrays[string], name: string, length: number): void => {
+      const from = arrays[name];
+      if (!from || from.constructor !== to.constructor || from.length !== length) throw new SnapshotError("invalid");
+      if (from instanceof Float32Array && !from.every(Number.isFinite)) throw new SnapshotError("invalid");
+      to.set(from);
+    };
+    w.tick = whole(state.tick); w.births = whole(state.births); w.deaths = whole(state.deaths);
+    w.kills = whole(state.kills); w.arrivals = whole(state.arrivals); w.drought = whole(state.drought);
+    w.nextId = whole(state.nextId); w.rng.state = state.rng;
+    w.count = whole(state.count, MAX_CREATURES); w.plants = whole(state.plants, MAX_PLANTS); w.meat = whole(state.meat, MAX_MEAT);
+    fill(w.genes, "genes", w.count * GENES);
+    for (const [name, a] of Object.entries(w.columns())) fill(a, name, w.count);
+    for (const [name, a] of Object.entries(w.tables())) fill(a, name, a.length);
+    for (const [name, a] of Object.entries({ plantX: w.plantX, plantY: w.plantY })) fill(a, name, w.plants);
+    for (const [name, a] of Object.entries({ meatX: w.meatX, meatY: w.meatY, meatEnergy: w.meatEnergy })) fill(a, name, w.meat);
+    // Uma posição fora do mundo ou um gene fora dos limites rebentaria os índices mais tarde.
+    const inside = (a: Float32Array, n: number, size: number): boolean => a.subarray(0, n).every((v) => v >= 0 && v < size);
+    if (![[w.x, w.count, WIDTH], [w.y, w.count, HEIGHT], [w.plantX, w.plants, WIDTH], [w.plantY, w.plants, HEIGHT], [w.meatX, w.meat, WIDTH], [w.meatY, w.meat, HEIGHT]]
+      .every(([a, n, size]) => inside(a as Float32Array, n as number, size as number))) throw new SnapshotError("invalid");
+    for (const [all, n] of [[w.genes, w.count], [w.larvaGenes, 3 * BROOD]] as const)
+      for (let i = 0; i < n; i++) for (let k = 0; k < BODY; k++) if (!(all[i * GENES + k]! >= 0 && all[i * GENES + k]! <= 1)) throw new SnapshotError("invalid");
+
+    const line = { parent: arrays.lineParent as Uint32Array, born: arrays.lineBorn as Uint32Array, generation: arrays.lineGeneration as Uint32Array, body: arrays.lineBody as Uint8Array };
+    if (line.parent.length !== w.nextId || line.body.length !== w.nextId * BODY) throw new SnapshotError("invalid");
+    // Os pais têm sempre id menor: garante que a linhagem acaba.
+    if (line.parent.some((p, id) => p >= Math.max(1, id))) throw new SnapshotError("invalid");
+    w.ancestry.import(line);
+
+    w.taxonomy.nextId = whole(state.nextSpecies);
+    let n = 0;
+    for (const s of state.species) {
+      const type = s.type ? (arrays.types as Float32Array).slice(n * GENES, ++n * GENES) : null;
+      if ((type && type.length !== GENES) || s.body.length !== BODY) throw new SnapshotError("invalid");
+      const kept: Species = {
+        id: whole(s.id), parent: whole(s.parent), root: whole(s.root), born: whole(s.born), ended: whole(s.ended),
+        count: whole(s.count), peak: whole(s.peak), body: Float32Array.from(s.body), type,
+      };
+      if (kept.parent >= kept.id) throw new SnapshotError("invalid");
+      w.taxonomy.all.set(kept.id, kept);
+    }
+    for (let i = 0; i < w.count; i++) if (!w.taxonomy.all.has(w.species[i]!)) throw new SnapshotError("invalid");
+
+    w.walls = w.wall.reduce((sum, v) => sum + v, 0);
+    w.wallVersion = 1;
+    w.reindex();
+    return w;
+  }
+
+  /** Refaz os índices por célula a partir das posições. */
+  private reindex(): void {
+    this.plantCount.fill(0);
+    for (let p = 0; p < this.plants; p++) this.plantCount[cellAt(this.plantX[p]!, this.plantY[p]!)]!++;
+    this.clearEaten();
+    this.indexMeat(0);
   }
 
   /** Impressão digital do estado: igual em dois mundos só se forem idênticos. */
@@ -200,8 +369,7 @@ export class World {
     dx *= norm; dy *= norm;
     this.dirX[i] = dx; this.dirY[i] = dy;
     const v = (this.velocity[i] = this.velocity[i]! * 0.8 + top * thrust * (1 - RULES.grip * this.pain[i]!) * 0.2);
-    this.x[i] = wrap(this.x[i]! + dx * v, WIDTH);
-    this.y[i] = wrap(this.y[i]! + dy * v, HEIGHT);
+    this.travel(i, dx * v, dy * v);
 
     // Custos.
     const age = ++this.age[i]!, old = age / RULES.ageing;
@@ -221,10 +389,13 @@ export class World {
       const cr = trait(SIZE, genes[to + SIZE]!);
       const start = gift - (RULES.bodyCost * cr * cr) / 64;
       if (start > 0) {
-        this.place(child, wrap(this.x[i]! - dx * (r + cr), WIDTH), wrap(this.y[i]! - dy * (r + cr), HEIGHT));
+        // Atrás da mãe, ou em cima dela se aí houver rocha.
+        const back = r + cr, cx = wrap(this.x[i]! - dx * back, WIDTH), cy = wrap(this.y[i]! - dy * back, HEIGHT);
+        const free = !this.wall[cellAt(cx, cy)];
+        this.place(child, free ? cx : this.x[i]!, free ? cy : this.y[i]!);
         this.energy[child] = Math.min(start, maxEnergy(cr));
         this.tag[child] = this.tag[i]!;
-        this.christen(child, this.id[i]!, this.generation[i]! + 1);
+        this.christen(child, this.id[i]!, this.generation[i]! + 1, this.taxonomy.classify(this.species[i]!, genes, to, this.tick));
         this.release(child);
         this.count++;
         this.births++;
@@ -233,6 +404,34 @@ export class World {
       }
     }
     this.energy[i] = energy;
+  }
+
+  /** Anda, deslizando ao longo das rochas. Quem estiver debaixo de uma pode sair. */
+  private travel(i: number, dx: number, dy: number): void {
+    const x = this.x[i]!, y = this.y[i]!, nx = wrap(x + dx, WIDTH), ny = wrap(y + dy, HEIGHT);
+    if (this.walls && !this.wall[cellAt(x, y)]) {
+      const goX = !this.wall[cellAt(nx, y)], goY = !this.wall[cellAt(x, ny)];
+      // Exigir um dos lados livre impede que se passe entre duas rochas em diagonal.
+      if (!((goX || goY) && !this.wall[cellAt(nx, ny)])) {
+        if (goX) this.x[i] = nx; else if (goY) this.y[i] = ny;
+        return;
+      }
+    }
+    this.x[i] = nx; this.y[i] = ny;
+  }
+
+  /** Mede a rocha em cada setor e esconde o que estiver para lá dela. */
+  private feelRocks(x: number, y: number, dx: number, dy: number, range: number, fov: number): void {
+    const near = this.near, input = this.input;
+    for (let e = 0; e < EYES; e++) {
+      const a = fov * ((e + 0.5) / EYES - 0.5), c = cos(a), s = sin(a), ux = dx * c - dy * s, uy = dx * s + dy * c;
+      let d = 12;
+      while (d < range && !this.wall[cellAt(wrap(x + ux * d, WIDTH), wrap(y + uy * d, HEIGHT))]) d += 12;
+      if (d >= range) continue;
+      input[EYES * 4 + e] = 1 - d / range;
+      for (let k = e; k < EYES * 3; k += EYES) if (near[k]! > d * d) near[k] = range * range;
+      if (near[EYES + e]! >= range * range) this.seen[e] = -1;
+    }
   }
 
   private think(i: number, range: number, fov: number, top: number, full: number): void {
@@ -292,6 +491,8 @@ export class World {
         }
       }
     }
+    input.fill(0, EYES * 4, EYES * 5);
+    if (this.walls) this.feelRocks(x, y, dx, dy, range, fov);
     for (let e = 0; e < EYES * 3; e++) input[e] = near[e]! < reach ? 1 - Math.sqrt(near[e]!) / range : 0;
     const own = this.radius(i);
     for (let e = 0; e < EYES; e++) {
@@ -379,11 +580,12 @@ export class World {
     return Math.min(full, energy + damage * digest(diet));
   }
 
-  private rotMeat(): void {
+  /** Apodrece a carne, deita fora a que acabou e refaz o índice. */
+  private indexMeat(rot: number): void {
     let n = 0;
     this.meatHead.fill(-1);
     for (let m = 0; m < this.meat; m++) {
-      const energy = this.meatEnergy[m]! - RULES.rot;
+      const energy = this.meatEnergy[m]! - rot;
       if (energy <= 0) continue;
       this.meatEnergy[n] = energy;
       const x = (this.meatX[n] = this.meatX[m]!), y = (this.meatY[n] = this.meatY[m]!), cell = cellAt(x, y);
@@ -395,13 +597,26 @@ export class World {
 
   private sprout(): void {
     const x = wrap(this.rng.next() * WIDTH, WIDTH), y = wrap(this.rng.next() * HEIGHT, HEIGHT), luck = this.rng.next();
+    if (luck <= this.fertility[cellAt(x, y)]!) this.plant(x, y);
+  }
+
+  private plant(x: number, y: number): void {
     const cell = cellAt(x, y);
-    if (this.plants >= MAX_PLANTS || luck > this.fertility[cell]! || this.plantCount[cell]! >= RULES.crowding) return;
+    if (this.plants >= MAX_PLANTS || this.wall[cell] || this.plantCount[cell]! >= RULES.crowding) return;
     const p = this.plants++;
     this.plantX[p] = x; this.plantY[p] = y;
     this.plantNext[p] = this.plantHead[cell]!;
     this.plantHead[cell] = p;
     this.plantCount[cell]!++;
+  }
+
+  private wither(): void {
+    for (let n = 0; n < RULES.wither && this.plants; n++) {
+      const p = Math.floor(this.rng.next() * this.plants);
+      if (this.eaten[p]) continue;
+      this.eaten[p] = 1;
+      this.plantCount[cellAt(this.plantX[p]!, this.plantY[p]!)]!--;
+    }
   }
 
   private clearEaten(): void {
@@ -426,7 +641,18 @@ export class World {
     }
   }
 
-  private christen(i: number, parent: number, generation: number): void {
+  /** Instala uma criatura à volta de um ponto, sem atravessar rochas para lá chegar. */
+  private settle(i: number, x: number, y: number, radius: number): void {
+    const angle = this.rng.next() * TAU, far = this.rng.next() * radius, ux = cos(angle), uy = sin(angle);
+    let d = 0;
+    while (d < far && !this.wall[cellAt(wrap(x + ux * (d + 8), WIDTH), wrap(y + uy * (d + 8), HEIGHT))]) d += 8;
+    this.place(i, x + ux * d, y + uy * d);
+    this.energy[i] = maxEnergy(this.radius(i)) * 0.6;
+  }
+
+  private christen(i: number, parent: number, generation: number, species: number): void {
+    this.species[i] = species;
+    this.taxonomy.join(species);
     this.id[i] = this.nextId++;
     this.generation[i] = generation;
     this.ancestry.add(this.id[i]!, parent, this.tick, generation, this.genes, i * GENES);
@@ -439,6 +665,8 @@ export class World {
     this.larvaParent[slot] = this.id[i]!;
     this.larvaGeneration[slot] = this.generation[i]!;
     this.larvaTag[slot] = this.tag[i]!;
+    this.larvaSpecies[slot] = this.species[i]!;
+    this.larvaX[slot] = this.x[i]!; this.larvaY[slot] = this.y[i]!;
   }
 
   private bringLarvae(): void {
@@ -447,10 +675,11 @@ export class World {
       if (!this.larvaParent[slot]) continue;
       const i = this.count++;
       this.genes.set(this.larvaGenes.subarray(slot * GENES, (slot + 1) * GENES), i * GENES);
-      this.place(i, this.rng.next() * WIDTH, this.rng.next() * HEIGHT);
-      this.energy[i] = maxEnergy(this.radius(i)) * 0.6;
+      this.settle(i, this.larvaX[slot]!, this.larvaY[slot]!, 120);
       this.tag[i] = this.larvaTag[slot]!;
-      this.christen(i, this.larvaParent[slot]!, this.larvaGeneration[slot]!);
+      // A espécie pode ter-se extinguido entretanto.
+      const kin = this.larvaSpecies[slot]!;
+      this.christen(i, this.larvaParent[slot]!, this.larvaGeneration[slot]!, this.taxonomy.all.has(kin) ? kin : this.taxonomy.found(this.genes, i * GENES, this.tick));
       this.arrivals++;
     }
   }
@@ -466,9 +695,10 @@ export class World {
       }
       const last = --this.count;
       this.deaths++;
+      this.taxonomy.leave(this.species[i]!, this.tick);
       if (this.id[i] === this.watch) this.obituary = { id: this.watch, tick: this.tick, killer: this.killer[i]! };
       if (i === last) continue;
-      for (const a of [this.x, this.y, this.dirX, this.dirY, this.velocity, this.energy, this.turn, this.thrust, this.breed, this.strike, this.pain, this.prey, this.children, this.killer, this.age, this.generation, this.id, this.tag])
+      for (const a of [this.x, this.y, this.dirX, this.dirY, this.velocity, this.energy, this.turn, this.thrust, this.breed, this.strike, this.pain, this.prey, this.children, this.killer, this.age, this.generation, this.id, this.tag, this.species])
         a[i] = a[last]!;
       this.genes.copyWithin(i * GENES, last * GENES, (last + 1) * GENES);
     }

@@ -1,9 +1,9 @@
 import type { Rng } from "./math.ts";
 
-/** Setores do campo de visão. Cada um dá quatro sinais; ver SIGNALS. */
+/** Setores do campo de visão. Cada um dá cinco sinais; ver SIGNALS. */
 export const EYES = 5;
-/** Por setor: planta, criatura e carne mais próximas, e o perigo dessa criatura. */
-export const SIGNALS = 4;
+/** Por setor: planta, criatura e carne mais próximas, o perigo dessa criatura e a rocha. */
+export const SIGNALS = 5;
 /** Entradas: visão, energia, velocidade, cheiro esquerdo e direito, dor, constante. */
 export const INPUTS = EYES * SIGNALS + 6;
 export const HIDDEN = 8;

@@ -47,6 +47,8 @@ export class Rng {
     this.a = next(1); this.b = next(2); this.c = next(3);
     for (let i = 0; i < 16; i++) this.next();
   }
+  get state(): number[] { return [this.a, this.b, this.c, this.d]; }
+  set state([a, b, c, d]: number[]) { this.a = a! | 0; this.b = b! | 0; this.c = c! | 0; this.d = d! | 0; }
   /** Uniforme em [0, 1). */
   next(): number {
     const t = (((this.a + this.b) | 0) + this.d) | 0;
