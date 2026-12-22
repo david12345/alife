@@ -40,7 +40,7 @@ it("a seca reduz as plantas e acaba sozinha", () => {
   const wet = new World("seca"), dry = new World("seca");
   dry.setDrought(true);
   run(wet, 600); run(dry, 600);
-  expect(dry.plants).toBeLessThan(wet.plants * 0.6);
+  expect(dry.plants).toBeLessThan(wet.plants * 0.85);
   expect(dry.drought).toBeGreaterThan(0);
   while (dry.drought) dry.step();
   expect(dry.tick).toBe(1500);

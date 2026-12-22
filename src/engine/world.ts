@@ -53,9 +53,9 @@ export const RULES = {
   /** Uma seca dura este número de passos... */
   drought: 1500,
   /** ...deixa germinar só esta fração das plantas... */
-  parched: 0.15,
+  parched: 0.3,
   /** ...e seca até este número de plantas por passo. */
-  wither: 3,
+  wither: 2,
 };
 
 /** Larvas guardadas para cada dieta. */
@@ -84,7 +84,7 @@ export class World {
   /** Larvas trazidas pela maré. */
   arrivals = 0;
   readonly ancestry = new Ancestry();
-  /** Criatura em observação. Só copia sinais já calculados: observar não altera o mundo. */
+  /** Criatura em observação (ver `observe`). Observar não altera o mundo. */
   watch = 0;
   readonly mind = { input: new Float32Array(INPUTS), hidden: new Float32Array(HIDDEN), output: new Float32Array(OUTPUTS) };
   /** Como morreu a última criatura observada; killer 0 significa fome ou velhice. */
@@ -213,6 +213,11 @@ export class World {
     this.wall.fill(0);
     this.walls = 0;
     this.wallVersion++;
+  }
+
+  /** Repõe um conjunto inteiro de rochas. */
+  setWalls(walls: Uint8Array): void {
+    walls.forEach((on, cell) => { if (on) this.paintWall(((cell % COLS) + 0.5) * CELL, (Math.floor(cell / COLS) + 0.5) * CELL, true); });
   }
 
   /** Semeia plantas num círculo, onde couberem. */
@@ -346,6 +351,19 @@ export class World {
     mix(this.plantX, this.plants); mix(this.plantY, this.plants);
     mix(this.meatX, this.meat); mix(this.meatY, this.meat); mix(this.meatEnergy, this.meat);
     return h >>> 0;
+  }
+
+  /** Passa a mostrar em `mind` o cérebro desta criatura, começando pelo que ela sente agora. */
+  observe(id: number): void {
+    this.watch = id;
+    const i = this.id.subarray(0, this.count).indexOf(id);
+    if (i < 0) return;
+    // Pensar aqui é só para mostrar: as decisões que ela já tomou mantêm-se.
+    const { turn, thrust, breed, strike } = this, kept = [turn[i]!, thrust[i]!, breed[i]!, strike[i]!] as const;
+    const g = i * GENES, genes = this.genes;
+    this.indexBodies();
+    this.think(i, trait(RANGE, genes[g + RANGE]!), trait(FOV, genes[g + FOV]!), trait(SPEED, genes[g + SPEED]!), maxEnergy(this.radius(i)));
+    [turn[i], thrust[i], breed[i], strike[i]] = kept;
   }
 
   private live(i: number): void {

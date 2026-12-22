@@ -1,6 +1,7 @@
 import { BODY, DIET, EYES, GENES, HIDDEN, INPUTS, OUTPUTS, SIGNALS } from "../engine/genome.ts";
 import { dietClass, maxEnergy, type World } from "../engine/world.ts";
 import { number, t } from "./i18n.ts";
+import { speciesName } from "./names.ts";
 import { portrait } from "./pool.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -12,17 +13,19 @@ const MAX_PORTRAITS = 6;
 export class Inspector {
   private id = 0;
   private generation = 0;
+  private species = "";
   private genes = new Float32Array(GENES);
 
   /** Mostra outra criatura. Devolve false se já não estiver viva. */
   open(w: World, id: number): boolean {
     const i = w.id.subarray(0, w.count).indexOf(id);
     if (i < 0) return false;
-    this.id = w.watch = id;
+    this.id = id;
+    w.observe(id);
     w.obituary = null;
-    w.mind.input.fill(0); w.mind.hidden.fill(0); w.mind.output.fill(0);
     this.genes = w.genes.slice(i * GENES, (i + 1) * GENES);
     this.generation = w.generation[i]!;
+    this.species = speciesName(w.taxonomy.all.get(w.species[i]!)!);
     $("c-portrait").replaceChildren(portrait(this.genes, 1));
     this.write(w);
     return true;
@@ -33,6 +36,7 @@ export class Inspector {
     if (!this.id) return;
     $("c-name").textContent = t.creature.name(number.format(this.id));
     $("c-kind").textContent = t.creature.kind(kindOf(this.genes), this.generation ? number.format(this.generation) : null);
+    $("c-species").textContent = this.species;
     this.drawFamily(w);
     this.update(w);
   }
@@ -52,6 +56,7 @@ export class Inspector {
     }
     const end = i < 0 && w.obituary?.id === this.id ? w.obituary : null;
     $("c-end").hidden = i >= 0;
+    $<HTMLButtonElement>("copies").disabled = i < 0;
     const text = !end ? t.creature.gone : end.killer
       ? t.creature.hunted(number.format(end.killer), number.format(end.tick))
       : t.creature.starved(number.format(end.tick));
@@ -83,13 +88,13 @@ export class Inspector {
     c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
     g.scale(dpr, dpr);
     g.font = "13px 'Familjen Grotesk Variable', sans-serif"; g.textBaseline = "middle";
-    const row = (H - 14) / 8, left = 78;
+    const row = (H - 14) / (SIGNALS + 4), left = 78;
     // Cada entrada visual são cinco pontos, da esquerda para a direita da criatura.
     const inputAt = (k: number): [number, number] => k < EYES * SIGNALS
       ? [left + (k % EYES) * 11, 7 + Math.floor(k / EYES) * row]
       : [left + 44, 7 + (SIGNALS + k - EYES * SIGNALS) * row];
-    const hiddenAt = (h: number): [number, number] => [left + (W - 88 - left) * 0.68, 7 + (h * (H - 14)) / (HIDDEN - 1)];
-    const outputAt = (o: number): [number, number] => [W - 88, H * (0.14 + 0.24 * o)];
+    const hiddenAt = (h: number): [number, number] => [left + (W - 94 - left) * 0.68, 7 + (h * (H - 14)) / (HIDDEN - 1)];
+    const outputAt = (o: number): [number, number] => [W - 94, H * (0.14 + 0.24 * o)];
     const wire = (from: [number, number], to: [number, number], v: number): void => {
       const strength = Math.min(1, Math.abs(v));
       if (strength < 0.12) return;

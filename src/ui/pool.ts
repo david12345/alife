@@ -1,4 +1,5 @@
 import { DIET, FOV, HUE, RANGE, SPEED, trait } from "../engine/genome.ts";
+import type { Tool } from "./tools.ts";
 import { CELL, COLS, HEIGHT, ROWS, WIDTH, delta, dietClass, maxEnergy, type World } from "../engine/world.ts";
 
 const HUES = 24, STEPS = 3, FRAMES = 4, UNIT = 26, BOX = 128;
@@ -33,6 +34,17 @@ export class PoolView {
   /** Altura do fundo da poça tapada pelo painel, em píxeis. */
   covered = 0;
   onpick: (id: number) => void = () => {};
+  /** Espécie assinalada, ou 0. */
+  marked = 0;
+  tool: Tool = "look";
+  /** Aplica a ferramenta num ponto do mundo. */
+  onuse: (x: number, y: number) => void = () => {};
+  /** Onde está o pincel, em píxeis do ecrã; null é o centro, para quem usa o teclado. */
+  private brush: { x: number; y: number } | null = null;
+  private brushOn = false;
+  private rocks: HTMLCanvasElement | null = null;
+  private rockVersion = -1;
+  private dryness = 0;
   private world: World | null = null;
 
   constructor(canvas: HTMLCanvasElement, still: boolean) {
@@ -42,7 +54,7 @@ export class PoolView {
     this.listen();
   }
 
-  enter(world: World): void { this.world = world; this.chosen = 0; this.ground = drawGround(world); this.whole(); }
+  enter(world: World): void { this.world = world; this.chosen = 0; this.rockVersion = -1; this.dryness = world.drought ? 1 : 0; this.ground = drawGround(world); this.whole(); }
   whole(): void { this.zoom = 0; this.x = WIDTH / 2; this.y = HEIGHT / 2; }
 
   /** A escala mínima enche o ecrã sem mostrar o mundo repetido. */
@@ -58,6 +70,12 @@ export class PoolView {
 
   /** Aproxima o suficiente para se ver bem uma criatura. */
   closeIn(): void { this.zoom = Math.max(this.scale, 1.6); }
+
+  /** Converte píxeis do ecrã em posição no mundo. */
+  private at(px: number, py: number): [number, number] {
+    const k = this.scale, wx = this.x + (px - this.canvas.clientWidth / 2) / k, wy = this.y + (py - this.canvas.clientHeight / 2) / k;
+    return [((wx % WIDTH) + WIDTH) % WIDTH, ((wy % HEIGHT) + HEIGHT) % HEIGHT];
+  }
 
   /** Criatura mais próxima de um ponto do ecrã, até `reach` píxeis, ou 0. */
   private nearest(px: number, py: number, reach: number): number {
@@ -91,13 +109,19 @@ export class PoolView {
     const k = this.scale * dpr, halfW = bw / 2 / k, halfH = bh / 2 / k;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.ground) {
+    if (this.rockVersion !== w.wallVersion) { this.rockVersion = w.wallVersion; this.rocks = drawRocks(w); }
+    const tile = (image: HTMLCanvasElement): void => {
       const left = this.x - halfW, top = this.y - halfH;
       for (let ty = Math.floor(top / HEIGHT); ty * HEIGHT < this.y + halfH; ty++)
         for (let tx = Math.floor(left / WIDTH); tx * WIDTH < this.x + halfW; tx++)
-          g.drawImage(this.ground, (tx * WIDTH - left) * k, (ty * HEIGHT - top) * k, WIDTH * k + 1, HEIGHT * k + 1);
+          g.drawImage(image, (tx * WIDTH - left) * k, (ty * HEIGHT - top) * k, WIDTH * k + 1, HEIGHT * k + 1);
     }
 
+    if (this.ground) tile(this.ground);
+    // Na seca a água baixa e vê-se a areia.
+    this.dryness += (Number(w.drought > 0) - this.dryness) * (this.still ? 1 : 0.04);
+    if (this.dryness > 0.01) { g.fillStyle = `rgb(226 190 120 / ${0.5 * this.dryness})`; g.fillRect(0, 0, bw, bh); }
+    if (this.rocks) tile(this.rocks);
     if (chosen >= 0) this.drawSight(w, chosen, bw / 2, bh / 2, k, dpr);
 
     const pad = 45, weeds = this.weeds[levelFor((13 * k) / 52)]!;
@@ -122,11 +146,23 @@ export class PoolView {
       g.globalAlpha = 0.4 + 0.6 * Math.min(1, Math.max(0, w.energy[i]! / (maxEnergy(r) * 0.35)));
       g.setTransform(dx, dy, -dy, dx, bw / 2 + x * k, bh / 2 + y * k);
       g.drawImage(this.sprite(w, i, levelFor(s)), -BOX / 2, -BOX / 2, BOX, BOX);
+      if (this.marked && w.species[i] === this.marked) {
+        g.globalAlpha = 1;
+        g.lineWidth = Math.max(6, (3 * dpr) / s); g.strokeStyle = "#0c2f38"; g.beginPath(); g.arc(0, 0, UNIT * 1.7, 0, 7); g.stroke();
+        g.lineWidth = Math.max(3, (1.75 * dpr) / s); g.strokeStyle = "#fff"; g.stroke();
+      }
       if (w.pain[i]! > 0.85) {
         g.strokeStyle = "#fff"; g.lineWidth = 5; g.beginPath(); g.arc(0, 0, UNIT * 1.5, 0, 7); g.stroke();
       }
     }
     g.globalAlpha = 1;
+    if (this.tool !== "look" && this.brushOn) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const bx = (this.brush ? this.brush.x : cw / 2) * dpr, by = (this.brush ? this.brush.y : ch / 2) * dpr;
+      const size = Math.max(10 * dpr, (this.tool === "rock" ? CELL / 2 : CELL * 1.5) * k);
+      g.strokeStyle = "#0c2f38"; g.lineWidth = 4 * dpr; g.beginPath(); g.arc(bx, by, size, 0, 7); g.stroke();
+      g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr; g.stroke();
+    }
   }
 
   /** Campo de visão da criatura escolhida, com os cinco setores que o cérebro distingue. */
@@ -168,18 +204,43 @@ export class PoolView {
       return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     };
     c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); moved = touches.size ? Infinity : 0; touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); });
+    // Com uma ferramenta na mão, um dedo pinta e dois movem a vista.
+    const paint = (from: { x: number; y: number }, to: { x: number; y: number }): void => {
+      const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (this.scale * CELL * 0.4)));
+      for (let n = 1; n <= steps; n++) this.onuse(...this.at(from.x + ((to.x - from.x) * n) / steps, from.y + ((to.y - from.y) * n) / steps));
+    };
+    c.addEventListener("pointerdown", (e) => {
+      if (this.tool === "look") return;
+      this.brush = { x: e.offsetX, y: e.offsetY };
+      this.brushOn = true;
+      // No toque espera-se pelo movimento ou pelo levantar, para dois dedos não pintarem.
+      if (e.pointerType === "mouse") paint(this.brush, this.brush);
+    });
+    c.addEventListener("pointerleave", () => { if (this.brush) this.brushOn = false; });
     c.addEventListener("pointermove", (e) => {
+      if (this.tool !== "look" && e.pointerType === "mouse") { this.brush = { x: e.offsetX, y: e.offsetY }; this.brushOn = true; }
       if (moved > 10) this.follow = false;
       const last = touches.get(e.pointerId);
       if (!last) return;
       const before = gap(), n = touches.size;
       moved += Math.hypot(last.x - e.offsetX, last.y - e.offsetY);
+      if (this.tool !== "look" && n === 1) {
+        this.brush = { x: e.offsetX, y: e.offsetY };
+        paint(last, this.brush);
+        touches.set(e.pointerId, this.brush);
+        return;
+      }
       this.move((last.x - e.offsetX) / n, (last.y - e.offsetY) / n);
       touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
       if (before > 0) this.magnify(gap() / before, e.offsetX, e.offsetY);
     });
     for (const end of ["pointerup", "pointercancel"] as const) c.addEventListener(end, (e) => touches.delete(e.pointerId));
     c.addEventListener("pointerup", (e) => {
+      if (this.tool !== "look") {
+        const here = { x: e.offsetX, y: e.offsetY };
+        if (moved <= 10 && e.pointerType !== "mouse") paint(here, here);
+        return;
+      }
       if (moved > 10) { tap.at = -Infinity; return; }
       const twice = e.timeStamp - tap.at < 350 && Math.hypot(tap.x - e.offsetX, tap.y - e.offsetY) < 30;
       if (twice) {
@@ -197,11 +258,15 @@ export class PoolView {
       this.magnify(Math.exp(-e.deltaY * lines * 0.0015), e.offsetX, e.offsetY);
     }, { passive: false });
     c.addEventListener("keydown", (e) => {
-      const pan = (x: number, y: number): void => { this.follow = false; this.move(x, y); };
+      const pan = (x: number, y: number): void => { this.follow = false; this.move(x, y); this.brush = null; this.brushOn = true; };
       const go: Record<string, () => void> = {
         ArrowLeft: () => pan(-60, 0), ArrowRight: () => pan(60, 0),
         ArrowUp: () => pan(0, -60), ArrowDown: () => pan(0, 60),
-        Enter: () => { const id = this.nearest(c.clientWidth / 2, c.clientHeight / 2, Infinity); if (id) this.onpick(id); },
+        Enter: () => {
+          if (this.tool !== "look") { this.brush = null; this.brushOn = true; this.onuse(...this.at(c.clientWidth / 2, c.clientHeight / 2)); return; }
+          const id = this.nearest(c.clientWidth / 2, c.clientHeight / 2, Infinity);
+          if (id) this.onpick(id);
+        },
         "+": () => this.magnify(1.3), "=": () => this.magnify(1.3), "-": () => this.magnify(1 / 1.3), "0": () => this.whole(),
       };
       if (e.ctrlKey || e.metaKey || !go[e.key]) return;
@@ -265,6 +330,32 @@ function drawCreature(hue: number, speed: number, sight: number, diet: number, f
   for (const side of [-1, 1]) {
     g.fillStyle = "#fff"; g.beginPath(); g.arc(long * 0.6, side * wide * 0.36, 5, 0, 7); g.fill();
     g.fillStyle = "#0b2228"; g.beginPath(); g.arc(long * 0.6 + 1.5, side * wide * 0.36, 2.8, 0, 7); g.fill();
+  }
+  return c;
+}
+
+/** Rochas à vista de cima, numa camada do tamanho do mundo. */
+function drawRocks(w: World): HTMLCanvasElement | null {
+  if (!w.wall.some(Boolean)) return null;
+  const [c, g] = sheet(WIDTH / 2, HEIGHT / 2);
+  g.scale(0.5, 0.5);
+  const cells = Array.from(w.wall.keys()).filter((n) => w.wall[n]);
+  const luck = (n: number, salt: number): number => ((Math.imul(n * 31 + salt, 2654435761) >>> 0) % 1000) / 1000;
+  const blob = (n: number, dx: number, dy: number, r: number, fill: string): void => {
+    const x = (n % COLS) * CELL + CELL / 2 + dx, y = Math.floor(n / COLS) * CELL + CELL / 2 + dy;
+    g.fillStyle = fill;
+    // Nas margens repete-se do outro lado, porque o mundo dá a volta.
+    for (const ox of [0, x < CELL * 1.5 ? WIDTH : x > WIDTH - CELL * 1.5 ? -WIDTH : 0]) for (const oy of [0, y < CELL * 1.5 ? HEIGHT : y > HEIGHT - CELL * 1.5 ? -HEIGHT : 0]) {
+      g.beginPath(); g.ellipse(x + ox, y + oy, r, r * 0.88, luck(n, 9) * 3, 0, 7); g.fill();
+    }
+  };
+  const wobble = (n: number, k: number): number => (luck(n, k) - 0.5) * 12;
+  for (const n of cells) blob(n, 7, 10, 27, "rgb(5 40 50 / .3)");
+  for (const n of cells) blob(n, wobble(n, 1), wobble(n, 2), 25 + luck(n, 3) * 3, "#574f5e");
+  for (const n of cells) blob(n, wobble(n, 1) - 3, wobble(n, 2) - 4, 20 + luck(n, 3) * 3, luck(n, 4) > 0.5 ? "#8b8190" : "#7c7384");
+  for (const n of cells) {
+    blob(n, wobble(n, 1) - 7, wobble(n, 2) - 8, 10, "#aaa0ad");
+    if (luck(n, 5) > 0.55) for (const k of [6, 7, 8]) blob(n, wobble(n, k) * 1.8, wobble(n, k + 5) * 1.8, 2.6, "#ece3d6");
   }
   return c;
 }

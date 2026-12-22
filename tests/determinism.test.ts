@@ -16,9 +16,12 @@ it("é idêntico com a mesma seed e diferente com outra", () => {
 it("observar uma criatura não altera o mundo", () => {
   const w = new World("igual");
   for (let t = 0; t < 400; t++) {
-    if (t % 50 === 0) w.watch = w.id[t % w.count]!;
+    if (t % 7 === 0) {
+      w.mind.input.fill(0);
+      w.observe(w.id[t % w.count]!);
+      expect(w.mind.input.some((v) => v !== 0)).toBe(true);
+    }
     w.step();
   }
-  expect(w.mind.input.some((v) => v !== 0)).toBe(true);
   expect(w.hash()).toBe(run("igual", 400).hash());
 });

@@ -2,11 +2,15 @@ import "@fontsource-variable/familjen-grotesk/wght.css";
 import "./style.css";
 import { DIET, FOV, INVEST, RANGE, SIZE, SPEED, trait } from "../engine/genome.ts";
 import { Chronicle, diets, meanGeneration, traitStats } from "../engine/measure.ts";
-import { World } from "../engine/world.ts";
+import { SnapshotError, type Saved } from "../engine/snapshot.ts";
+import { CELL, World } from "../engine/world.ts";
 import { decimal, language, number, setLanguage, t, translatePage } from "./i18n.ts";
 import { Inspector } from "./inspector.ts";
 import { PoolView } from "./pool.ts";
+import * as saves from "./saves.ts";
 import { DIET_COLORS, POPULATION, Tide, type Chart } from "./tide.ts";
+import type { Tool } from "./tools.ts";
+import { SpeciesTree } from "./tree.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 /** Passos por segundo à velocidade 1×. */
@@ -18,6 +22,8 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const view = new PoolView($<HTMLCanvasElement>("pool"), calm);
 const tide = new Tide($<HTMLCanvasElement>("tide"), $("tip"));
 const inspector = new Inspector();
+const tree = new SpeciesTree($("species"));
+tree.onmark = (id) => { view.marked = id; };
 const seedInput = $<HTMLInputElement>("seed");
 
 const BODIES = [
@@ -59,7 +65,7 @@ chartSelect.append(...CHARTS.map((_, n) => new Option("", String(n))));
 function showChart(): void { tide.chart = CHARTS[chartSelect.selectedIndex]!; $("chart-note").textContent = tide.chart.note(); }
 chartSelect.addEventListener("change", showChart);
 
-interface Pond { world: World; log: Chronicle; founders: number[] }
+type Pond = Saved;
 let world: World, log: Chronicle, founders: number[];
 let previous: Pond | null = null;
 let running = !calm, speed = 1, owed = 0, last = 0, notesAt = 0, rateAt = 0, rateTick = 0, rate = 0;
@@ -80,6 +86,8 @@ function enter(pond: Pond): void {
   $("ending").hidden = world.count > 0;
   $("back").hidden = !previous;
   closeCreature();
+  tree.reset();
+  lifted = null;
   view.enter(world);
 }
 
@@ -94,7 +102,9 @@ function setRunning(on: boolean): void {
 }
 
 function step(): void {
+  const dry = world.drought > 0;
   world.step();
+  if (dry && !world.drought) $("news").textContent = t.tools.rainNews;
   log.record(world);
   if (world.count) return;
   setRunning(false);
@@ -117,6 +127,11 @@ function advance(now: number): void {
 }
 
 function writeNotes(now: number): void {
+  writeTools();
+  if (!$("p-species").hidden) {
+    tree.update(world);
+    $("species-none").hidden = $("species").childElementCount > 0;
+  }
   diets(world).forEach((n, k) => { census[k]!.value.textContent = number.format(n); });
   if (now - rateAt > 1000) {
     rate = (world.tick - rateTick) / ((now - rateAt) / 1000) / PACE;
@@ -138,7 +153,7 @@ function frame(now: number): void {
   advance(now);
   view.draw(world);
   if (now - notesAt > 200) { notesAt = now; writeNotes(now); }
-  tide.draw(log);
+  tide.draw(log, world);
   inspector.update(world);
   if ($<HTMLInputElement>("c-follow").checked !== view.follow) $<HTMLInputElement>("c-follow").checked = view.follow;
   requestAnimationFrame(frame);
@@ -204,6 +219,142 @@ for (const b of document.querySelectorAll<HTMLElement>("[data-pick]")) b.addEven
   $("c-name").focus();
 });
 
+// ---- Intervenções
+
+/** Rochas tiradas com "Tirar todas", para se poderem repor. */
+let lifted: Uint8Array | null = null;
+
+function showTool(): void {
+  const open = !$("tools").hidden;
+  const tool = open ? (document.querySelector<HTMLInputElement>("[name=tool]:checked")!.value as Tool) : "look";
+  view.tool = tool;
+  $("pool").classList.toggle("painting", tool !== "look");
+  $("tool-hint").textContent = `${t.tools[tool]}${tool === "look" ? "" : ` ${t.tools.keyboard}`}`;
+  writeTools();
+}
+
+function writeTools(): void {
+  const any = world.wall.includes(1);
+  if (any) lifted = null;
+  $("clear").hidden = !any && !lifted;
+  $("clear").textContent = any ? t.tools.clear : t.tools.restore;
+  $("drought").textContent = world.drought ? t.tools.endDrought(number.format(world.drought)) : t.tools.drought;
+}
+
+view.onuse = (x, y) => {
+  if (view.tool === "rock") world.paintWall(x, y, true);
+  else if (view.tool === "unrock") for (const dx of [-CELL, 0, CELL]) for (const dy of [-CELL, 0, CELL]) world.paintWall(x + dx, y + dy, false);
+  else if (view.tool === "sow") world.sow(x, y, CELL * 1.5, 6);
+};
+$("act").addEventListener("click", () => {
+  $("tools").hidden = !$("tools").hidden;
+  $("act").setAttribute("aria-expanded", String(!$("tools").hidden));
+  showTool();
+});
+$("tool").addEventListener("change", showTool);
+$("clear").addEventListener("click", () => {
+  if (world.wall.includes(1)) {
+    const all = world.wall.slice();
+    world.clearWalls();
+    lifted = all;
+  } else if (lifted) world.setWalls(lifted);
+  writeTools();
+});
+$("drought").addEventListener("click", () => {
+  world.setDrought(!world.drought);
+  $("news").textContent = world.drought ? t.tools.droughtNews : t.tools.rainNews;
+  writeTools();
+});
+$("copies").addEventListener("click", () => {
+  const n = world.copy(view.chosen, 10);
+  if (n) $("news").textContent = t.copied(n);
+});
+
+// ---- Separadores
+
+const tabs = [...document.querySelectorAll<HTMLElement>("[role=tab]")];
+function showTab(tab: HTMLElement): void {
+  for (const b of tabs) {
+    const on = b === tab;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    $(b.getAttribute("aria-controls")!).hidden = !on;
+  }
+  $("notes").scrollTop = 0;
+  notesAt = 0;
+}
+tabs.forEach((tab, n) => {
+  tab.addEventListener("click", () => showTab(tab));
+  tab.addEventListener("keydown", (e) => {
+    const to = { ArrowRight: n + 1, ArrowLeft: n - 1 + tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = tabs[to % tabs.length]!;
+    showTab(next);
+    next.focus();
+  });
+});
+
+// ---- Mundos gravados
+
+const said = (text: string): void => { $("saves-news").textContent = text; };
+const fault = (e: unknown): string => (e instanceof SnapshotError ? t.saves[e.reason] : t.saves.full);
+
+async function listSaves(): Promise<void> {
+  let entries: saves.Entry[] = [];
+  try { entries = await saves.list(); } catch { /* sem armazenamento: a lista fica vazia */ }
+  const when = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "short", timeStyle: "short" });
+  $("saves").replaceChildren(...entries.map((s) => {
+    const li = document.createElement("li"), text = document.createElement("div"), name = document.createElement("b"), detail = document.createElement("span");
+    const open = document.createElement("button"), forget = document.createElement("button");
+    name.textContent = s.seed;
+    detail.textContent = `${t.saves.entry(number.format(s.tick), number.format(s.count))}, ${when.format(s.date)}`;
+    open.type = forget.type = "button";
+    open.textContent = t.saves.open; open.setAttribute("aria-label", t.saves.openLabel(s.seed));
+    forget.textContent = t.saves.forget; forget.setAttribute("aria-label", t.saves.forgetLabel(s.seed));
+    open.addEventListener("click", async () => {
+      try { visit(await saves.open(s.key), t.returned(s.seed)); } catch (e) { said(fault(e)); }
+    });
+    // Apagar pede um segundo clique, porque não tem volta.
+    let sure = false;
+    forget.addEventListener("blur", () => { sure = false; forget.textContent = t.saves.forget; forget.setAttribute("aria-label", t.saves.forgetLabel(s.seed)); });
+    forget.addEventListener("click", async () => {
+      if (!sure) { sure = true; forget.textContent = t.saves.sure; forget.removeAttribute("aria-label"); return; }
+      try { await saves.forget(s.key); said(t.saves.forgotten); } catch (e) { said(fault(e)); }
+      await listSaves();
+      $("keep").focus();
+    });
+    text.append(name, detail);
+    li.append(text, open, forget);
+    return li;
+  }));
+  if (!entries.length) {
+    const li = document.createElement("li");
+    li.className = "hint";
+    li.textContent = t.saves.empty;
+    $("saves").append(li);
+  }
+}
+
+$("keep").addEventListener("click", async () => {
+  try { await saves.keep({ world, log, founders }); said(t.saves.kept); } catch { said(t.saves.full); }
+  await listSaves();
+});
+$("download").addEventListener("click", async () => {
+  const name = `${world.seed.replace(/[^\p{L}\p{N}_-]+/gu, "-")}-${world.tick}.poca`, url = URL.createObjectURL(await saves.pack({ world, log, founders }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  said(t.saves.downloaded);
+});
+$("upload").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const input = $<HTMLInputElement>("file"), file = input.files?.[0];
+  input.value = ""; // permite escolher outra vez o mesmo ficheiro
+  if (!file) return;
+  try { const pond = await saves.unpack(file); visit(pond, t.returned(pond.world.seed)); said(""); } catch (e) { said(fault(e)); }
+});
+
 /** Mostra outro mundo e guarda o atual, para nada se perder com um clique. */
 function visit(pond: Pond, news: string): void {
   // Os botões clicados podem desaparecer com o painel ou o aviso: o foco vai para a poça.
@@ -255,6 +406,10 @@ function translate(): void {
   setRunning(running);
   setNotes($("notes").classList.contains("open"));
   inspector.write(world);
+  $("species-none").textContent = t.species.none;
+  $("saves-news").textContent = "";
+  showTool();
+  void listSaves();
   notesAt = 0;
 }
 $("language").addEventListener("click", () => { setLanguage(language === "pt" ? "en" : "pt"); translate(); });

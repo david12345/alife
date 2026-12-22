@@ -16,6 +16,19 @@
     <button id="closer" data-t-label="closer" aria-label="Aproximar">+</button>
     <button id="farther" data-t-label="farther" aria-label="Afastar">−</button>
     <button id="whole" data-t="whole">Ver tudo</button>
+    <button id="act" aria-expanded="false" aria-controls="tools" data-t="act">Intervir</button>
+  </div>
+  <div id="tools" role="group" data-t-label="tools" aria-label="Intervir na poça" hidden>
+    <fieldset id="tool">
+      <legend data-t="tools">Intervir na poça</legend>
+      <label><input type="radio" name="tool" value="look"><span data-t="look">Mover</span></label>
+      <label><input type="radio" name="tool" value="rock" checked><span data-t="rock">Pôr rochas</span></label>
+      <label><input type="radio" name="tool" value="unrock"><span data-t="unrock">Tirar rochas</span></label>
+      <label><input type="radio" name="tool" value="sow"><span data-t="sow">Semear</span></label>
+    </fieldset>
+    <button type="button" id="clear" hidden></button>
+    <button type="button" id="drought"></button>
+    <p id="tool-hint"></p>
   </div>
   <div id="ending" role="group" aria-labelledby="ending-title" hidden>
     <h2 id="ending-title" data-t="endingTitle">A poça ficou vazia</h2>
@@ -27,6 +40,12 @@
 <aside id="notes" data-t-label="data" aria-label="Dados">
 <div id="overview">
   <button type="button" id="language"></button>
+  <div role="tablist" data-t-label="tabs" aria-label="Dados do mundo">
+    <button type="button" role="tab" id="tab-world" aria-controls="p-world" aria-selected="true" data-t="tabWorld">Mundo</button>
+    <button type="button" role="tab" id="tab-species" aria-controls="p-species" aria-selected="false" tabindex="-1" data-t="tabSpecies">Espécies</button>
+    <button type="button" role="tab" id="tab-bodies" aria-controls="p-bodies" aria-selected="false" tabindex="-1" data-t="tabBodies">Corpos</button>
+  </div>
+  <div class="panel" role="tabpanel" id="p-world" aria-labelledby="tab-world">
   <form id="birth" novalidate>
     <label for="seed" data-t="seed">Semente do mundo</label>
     <div class="seed">
@@ -56,16 +75,40 @@
     </div>
     <p id="pick-none" role="status" hidden></p>
   </section>
+  <section aria-labelledby="saves-title">
+    <h2 id="saves-title" data-t="saves">Mundos gravados</h2>
+    <p class="hint" data-t="saveHint">Ficam neste browser. Descarrega um ficheiro para os guardares ou partilhares.</p>
+    <div class="picks">
+      <button type="button" id="keep" data-t="keep">Gravar este mundo</button>
+      <button type="button" id="download" data-t="download">Descarregar</button>
+      <button type="button" id="upload" data-t="upload">Abrir ficheiro</button>
+      <input type="file" id="file" accept=".poca" hidden>
+    </div>
+    <p id="saves-news" role="status"></p>
+    <ul id="saves"></ul>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="p-species" aria-labelledby="tab-species" hidden>
+  <section aria-labelledby="species-title">
+    <h2 id="species-title" data-t="speciesTitle">Árvore de espécies</h2>
+    <p class="hint" data-t="speciesMark">Toca numa espécie para a veres assinalada na poça.</p>
+    <ul id="species"></ul>
+    <p id="species-none" class="hint" hidden></p>
+    <p class="hint" data-t="speciesHint">Uma linhagem que se afasta muito da original passa a ser outra espécie. As descendentes aparecem por baixo, mais à direita. A barra mostra quando viveu.</p>
+  </section>
+  </div>
+  <div class="panel" role="tabpanel" id="p-bodies" aria-labelledby="tab-bodies" hidden>
   <section aria-labelledby="bodies">
     <h2 id="bodies" data-t="changing">O que está a mudar</h2>
     <ul id="traits"></ul>
     <p class="key"><span><i class="k-now"></i><b data-t="keyNow">80% das criaturas de agora</b></span><span><i class="k-then"></i><b data-t="keyFounders">Média dos fundadores</b></span></p>
   </section>
+  </div>
 </div>
 <div id="creature" hidden>
   <header>
     <div id="c-portrait"></div>
-    <div><h2 id="c-name" tabindex="-1"></h2><p id="c-kind"></p></div>
+    <div><h2 id="c-name" tabindex="-1"></h2><p id="c-kind"></p><p id="c-species"></p></div>
     <button type="button" id="c-close" data-t="close">Fechar</button>
   </header>
   <p id="c-end" role="status" hidden></p>
@@ -76,6 +119,7 @@
     <div><dt data-t="prey">Presas mortas</dt><dd id="c-prey"></dd></div>
   </dl>
   <label class="follow"><input type="checkbox" id="c-follow" checked> <span data-t="follow">Seguir na poça</span></label>
+  <button type="button" id="copies" data-t="copies">Largar 10 iguais</button>
   <section aria-labelledby="c-mind">
     <h2 id="c-mind" data-t="brain">Cérebro ao vivo</h2>
     <canvas id="c-brain" role="img" data-t-label="brainLabel" aria-label="Rede neuronal: o que a criatura sente à esquerda, o que decide à direita"></canvas>
