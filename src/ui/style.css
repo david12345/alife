@@ -47,7 +47,8 @@ p { margin: 0; }
 #ending button, #play { background: var(--anemone); color: #fff; }
 #ending button:hover, #play:hover { background: #a30f4b; }
 
-aside { background: var(--foam); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 24px; }
+aside { background: var(--foam); overflow-y: auto; display: flex; flex-direction: column; }
+aside > div { padding: 20px; display: flex; flex-direction: column; gap: 24px; }
 form { display: grid; gap: 8px; }
 form label { font-weight: 600; }
 .seed, .more { display: flex; gap: 8px; }
@@ -60,7 +61,33 @@ form label { font-weight: 600; }
 .census { margin: 0; display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 12px; font-variant-numeric: tabular-nums; }
 .census div { display: flex; flex-direction: column-reverse; }
 .census dt { font-size: 14px; color: var(--quiet); }
-.census dd { margin: 0; font-size: 28px; line-height: 1.1; font-weight: 600; }
+.census dd { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 600; }
+.numbers dd { font-size: 28px; line-height: 1.1; }
+#diets { margin-top: -8px; }
+#diets dt { white-space: nowrap; }
+#diets i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; }
+#traits, #c-family { padding: 0; list-style: none; }
+.hint { font-size: 14px; color: var(--quiet); margin: 6px 0 0; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.picks button { padding: 0 12px; }
+#pick-none { margin-top: 8px; font-size: 14px; font-weight: 600; }
+
+#creature header { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; }
+#c-portrait { height: 72px; border-radius: 6px; background: #2f8a8d; overflow: hidden; }
+#c-portrait canvas { width: 100%; height: 100%; display: block; }
+#c-close { padding: 0 12px; }
+#c-name:focus { outline: 0; }
+#c-kind { color: var(--quiet); }
+#c-end { padding: 10px 12px; background: var(--deep); color: #fff; border-radius: 6px; font-weight: 600; }
+.energy { display: grid; grid-template-columns: 1fr auto; row-gap: 6px; font-variant-numeric: tabular-nums; }
+.energy div { grid-column: 1 / -1; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+#c-energy-bar { display: block; height: 100%; background: var(--anemone); }
+.follow { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-block: -12px; cursor: pointer; }
+.follow input { width: 22px; height: 22px; accent-color: var(--anemone); }
+#c-brain { display: block; width: 100%; height: 252px; margin: 12px 0; }
+#c-family { margin: 10px 0 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+#c-family li { text-align: center; font-size: 13px; color: var(--quiet); }
+#c-family canvas { display: block; width: 100%; border-radius: 4px; background: #2f8a8d; margin-bottom: 4px; }
 #traits { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 14px; }
 #traits li { display: grid; grid-template-columns: 1fr auto; }
 #traits b { font-weight: 600; }
@@ -76,6 +103,8 @@ form label { font-weight: 600; }
 .key i { display: inline-block; vertical-align: -1px; margin-right: 8px; }
 #traits + .key .k-then { margin-right: 15.5px; }
 .k-now { width: 18px; height: 8px; border-radius: 4px; }
+.k-plus, .k-minus { width: 12px; height: 12px; border-radius: 6px; background: #0b7a75; }
+.k-minus { background: var(--anemone); }
 .k-then { height: 14px; margin-inline: 7.5px; }
 
 footer {
@@ -95,7 +124,10 @@ footer button:focus-visible { outline-color: #fff; }
 #clock { grid-column: 1 / -1; color: var(--pale); font-size: 15px; font-variant-numeric: tabular-nums; }
 #show-notes { display: none; }
 figure { margin: 0; position: relative; }
-figcaption { font-size: 14px; color: var(--pale); margin-bottom: 6px; }
+figcaption { font-size: 14px; color: var(--pale); margin-bottom: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+select { font: 600 16px "Familjen Grotesk Variable", system-ui, sans-serif; height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--deep-2); color: #fff; cursor: pointer; }
+select option { background: var(--shell); color: var(--ink); }
+select:focus-visible { outline-color: #fff; }
 #tide { display: block; width: 100%; height: 104px; touch-action: pan-y; }
 #tide:focus-visible { outline-color: #fff; }
 #tip {
@@ -108,6 +140,8 @@ figcaption { font-size: 14px; color: var(--pale); margin-bottom: 6px; }
   aside { display: none; }
   /* Os dados abrem por cima da poça e deixam o tempo à mão. */
   aside.open { display: flex; grid-area: 1 / 1; z-index: 2; }
+  /* Com uma criatura escolhida, a poça continua à vista por cima do painel. */
+  aside.open.inspect { align-self: end; height: 58%; }
   footer { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 16px; }
   .time { grid-template-columns: 92px 1fr auto; gap: 8px; }
   .time fieldset { justify-self: start; }
@@ -128,7 +162,10 @@ figcaption { font-size: 14px; color: var(--pale); margin-bottom: 6px; }
 @media (max-height: 500px) and (min-width: 560px) {
   footer { grid-template-columns: auto minmax(0, 1fr); gap: 20px; padding-block: 8px; }
   .time { grid-template-columns: 92px auto auto; gap: 4px 8px; }
-  figcaption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #tide { height: 68px; }
-  #tip { bottom: 36px; }
+  #chart-note { display: none; }
+  figcaption { margin-bottom: 4px; }
+  #tide { height: 48px; }
+  #tip { bottom: 16px; }
+  /* Deitado, o painel da criatura fica ao lado. */
+  aside.open.inspect { height: 100%; width: 320px; justify-self: end; }
 }

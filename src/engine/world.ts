@@ -1,19 +1,22 @@
-import { BODY, EYES, FOV, GENES, HIDDEN, HUE, INPUTS, INVEST, OUTPUTS, RANGE, SIZE, SPEED, mutate, randomGenome, trait } from "./genome.ts";
+import { Ancestry } from "./ancestry.ts";
+import { BODY, DIET, EYES, FOV, GENES, HIDDEN, HUE, INPUTS, INVEST, OUTPUTS, RANGE, SIGNALS, SIZE, SPEED, mutate, randomGenome, trait } from "./genome.ts";
 import { Rng, TAU, atan2, cos, sin, tanh } from "./math.ts";
 
 /** O mundo é um toro: quem sai por um lado entra pelo outro. */
 export const WIDTH = 2560, HEIGHT = 1600;
 export const CELL = 40;
 export const COLS = WIDTH / CELL, ROWS = HEIGHT / CELL;
-export const MAX_CREATURES = 4000, MAX_PLANTS = 6000;
+export const MAX_CREATURES = 4000, MAX_PLANTS = 6000, MAX_MEAT = 3000;
 
 export const RULES = {
   /** Cada criatura olha e decide de tantos em tantos passos; entretanto mantém a decisão. */
   reaction: 3,
   founders: 500,
+  /** Fração de carnívoros entre os fundadores. */
+  hunters: 0.1,
   startPlants: 3500,
   /** Tentativas de germinação por passo; a fertilidade do local decide se vingam. */
-  sprouts: 60,
+  sprouts: 80,
   /** Plantas que cabem numa célula. */
   crowding: 9,
   /** Energia de uma planta. Bocas pequenas desperdiçam mais: rende r / (r + waste). */
@@ -27,7 +30,28 @@ export const RULES = {
   maturity: 200,
   /** Energia gasta a construir um corpo de raio 8. */
   bodyCost: 0.8,
+  /** Curvatura da digestão, de 1 (linear) a 2 (quadrática): acima de 1, comer de tudo rende menos do que especializar-se. */
+  special: 1.5,
+  /** Energia arrancada por passo por um carnívoro puro de raio 8 a uma presa igual. */
+  bite: 0.7,
+  /** Quanto a dor abranda: a presa mordida não foge à velocidade toda. */
+  grip: 0.6,
+  /** Distância a que se morde, além do contacto. */
+  lunge: 2,
+  /** Custo por passo de atacar, com ou sem presa. */
+  strike: 0.004,
+  /** Energia da carne que se engole por passo, por unidade de raio 8. */
+  mouthful: 0.4,
+  /** Energia que cada pedaço de carne perde por passo, a apodrecer. */
+  rot: 0.0015,
+  /** De tantos em tantos passos, a maré traz larvas de linhagens que já viveram na poça. */
+  tide: 1200,
+  /** Larvas por maré, para cada uma das três dietas. */
+  larvae: 5,
 };
+
+/** Larvas guardadas para cada dieta. */
+const BROOD = 24;
 
 export interface WorldOptions {
   /** Genomas iniciais, concatenados. Sem eles, os fundadores são aleatórios. */
@@ -41,6 +65,16 @@ export class World {
   tick = 0;
   births = 0;
   deaths = 0;
+  /** Mortes causadas por mordidas. */
+  kills = 0;
+  /** Larvas trazidas pela maré. */
+  arrivals = 0;
+  readonly ancestry = new Ancestry();
+  /** Criatura em observação. Só copia sinais já calculados: observar não altera o mundo. */
+  watch = 0;
+  readonly mind = { input: new Float32Array(INPUTS), hidden: new Float32Array(HIDDEN), output: new Float32Array(OUTPUTS) };
+  /** Como morreu a última criatura observada; killer 0 significa fome ou velhice. */
+  obituary: { id: number; tick: number; killer: number } | null = null;
 
   count = 0;
   readonly x = new Float32Array(MAX_CREATURES);
@@ -52,6 +86,13 @@ export class World {
   private readonly turn = new Float32Array(MAX_CREATURES);
   private readonly thrust = new Float32Array(MAX_CREATURES);
   private readonly breed = new Float32Array(MAX_CREATURES);
+  private readonly strike = new Float32Array(MAX_CREATURES);
+  /** Dor: 1 ao ser mordida, a desvanecer. */
+  readonly pain = new Float32Array(MAX_CREATURES);
+  /** Presas mortas e crias tidas por cada criatura. */
+  readonly prey = new Uint16Array(MAX_CREATURES);
+  readonly children = new Uint16Array(MAX_CREATURES);
+  private readonly killer = new Uint32Array(MAX_CREATURES);
   readonly age = new Uint32Array(MAX_CREATURES);
   readonly generation = new Uint32Array(MAX_CREATURES);
   readonly id = new Uint32Array(MAX_CREATURES);
@@ -61,21 +102,34 @@ export class World {
   plants = 0;
   readonly plantX = new Float32Array(MAX_PLANTS);
   readonly plantY = new Float32Array(MAX_PLANTS);
+  meat = 0;
+  readonly meatX = new Float32Array(MAX_MEAT);
+  readonly meatY = new Float32Array(MAX_MEAT);
+  readonly meatEnergy = new Float32Array(MAX_MEAT);
   /** Fertilidade de cada célula, em [0, 1]. */
   readonly fertility = new Float32Array(COLS * ROWS);
 
   private readonly rng: Rng;
   private nextId = 1;
+  /** Larvas ao largo: BROOD por dieta, substituídas ao acaso pelos nascimentos. */
+  private readonly larvaGenes = new Float32Array(3 * BROOD * GENES);
+  private readonly larvaParent = new Uint32Array(3 * BROOD);
+  private readonly larvaGeneration = new Uint32Array(3 * BROOD);
+  private readonly larvaTag = new Uint8Array(3 * BROOD);
   private readonly plantHead = new Int32Array(COLS * ROWS);
   private readonly plantNext = new Int32Array(MAX_PLANTS);
   private readonly plantCount = new Uint8Array(COLS * ROWS);
   private readonly eaten = new Uint8Array(MAX_PLANTS);
+  private readonly meatHead = new Int32Array(COLS * ROWS).fill(-1);
+  private readonly meatNext = new Int32Array(MAX_MEAT);
   private readonly bodyHead = new Int32Array(COLS * ROWS);
   private readonly bodyNext = new Int32Array(MAX_CREATURES);
   private readonly input = new Float32Array(INPUTS);
   private readonly hidden = new Float32Array(HIDDEN);
   /** Quadrado da distância ao vizinho mais próximo em cada setor. */
-  private readonly near = new Float64Array(EYES * 2);
+  private readonly near = new Float64Array(EYES * 3);
+  /** Criatura mais próxima em cada setor, ou -1. */
+  private readonly seen = new Int32Array(EYES);
 
   constructor(seed: string, options: WorldOptions = {}) {
     this.seed = seed;
@@ -86,11 +140,11 @@ export class World {
     const founders = Math.min(MAX_CREATURES, given || RULES.founders);
     for (let i = 0; i < founders; i++) {
       if (options.genomes) this.genes.set(options.genomes.subarray(i * GENES, (i + 1) * GENES), i * GENES);
-      else randomGenome(this.genes, i * GENES, this.rng);
+      else randomGenome(this.genes, i * GENES, this.rng, RULES.hunters);
       this.place(i, this.rng.next() * WIDTH, this.rng.next() * HEIGHT);
       this.energy[i] = maxEnergy(this.radius(i)) * 0.6;
-      this.generation[i] = 0;
       this.tag[i] = options.tags?.[i] ?? 0;
+      this.christen(i, 0, 0);
       this.count++;
     }
   }
@@ -106,7 +160,9 @@ export class World {
     for (let i = 0; i < n; i++) this.live(i);
     this.bury();
     this.clearEaten();
+    this.rotMeat();
     this.tick++;
+    if (this.tick % RULES.tide === 0) this.bringLarvae();
   }
 
   /** Impressão digital do estado: igual em dois mundos só se forem idênticos. */
@@ -119,10 +175,13 @@ export class World {
     mix(this.x, this.count); mix(this.y, this.count); mix(this.energy, this.count);
     mix(this.genes, this.count * GENES);
     mix(this.plantX, this.plants); mix(this.plantY, this.plants);
+    mix(this.meatX, this.meat); mix(this.meatY, this.meat); mix(this.meatEnergy, this.meat);
     return h >>> 0;
   }
 
   private live(i: number): void {
+    // Morta por uma mordida já neste passo.
+    if (this.energy[i]! <= 0) return;
     const g = i * GENES, genes = this.genes;
     const r = trait(SIZE, genes[g + SIZE]!), bulk = r / 8;
     const top = trait(SPEED, genes[g + SPEED]!);
@@ -132,6 +191,7 @@ export class World {
     // As idas ao cérebro alternam-se pelo id, para repartir o trabalho pelos passos.
     if ((this.tick + this.id[i]!) % RULES.reaction === 0) this.think(i, range, fov, top, full);
     const turn = this.turn[i]!, thrust = this.thrust[i]!, breed = this.breed[i]!;
+    this.pain[i] = this.pain[i]! * 0.95;
 
     // Movimento: os corpos grandes viram mais devagar.
     const angle = turn * (0.28 - r * 0.012), c = cos(angle), s = sin(angle);
@@ -139,7 +199,7 @@ export class World {
     const norm = 1 / Math.sqrt(dx * dx + dy * dy);
     dx *= norm; dy *= norm;
     this.dirX[i] = dx; this.dirY[i] = dy;
-    const v = (this.velocity[i] = this.velocity[i]! * 0.8 + top * thrust * 0.2);
+    const v = (this.velocity[i] = this.velocity[i]! * 0.8 + top * thrust * (1 - RULES.grip * this.pain[i]!) * 0.2);
     this.x[i] = wrap(this.x[i]! + dx * v, WIDTH);
     this.y[i] = wrap(this.y[i]! + dy * v, HEIGHT);
 
@@ -149,7 +209,10 @@ export class World {
     // O metabolismo cresce com o raio e não com a massa: ser grande sai mais barato por quilo.
     energy -= (RULES.basal * bulk + (RULES.sight * range * fov) / 300) * (1 + old * old) + (RULES.motion * bulk * v * v) / 4;
 
-    energy = this.graze(i, r, energy, full);
+    const diet = genes[g + DIET]!;
+    energy = this.graze(i, r, energy, full, digest(1 - diet));
+    energy = this.scavenge(i, r, energy, full, digest(diet));
+    if (this.strike[i]! > 0) energy = this.attack(i, r, diet, energy - RULES.strike * bulk, full);
 
     if (breed > 0 && age > RULES.maturity && energy > full * 0.5 && this.count < MAX_CREATURES) {
       const gift = energy * trait(INVEST, genes[g + INVEST]!);
@@ -160,10 +223,12 @@ export class World {
       if (start > 0) {
         this.place(child, wrap(this.x[i]! - dx * (r + cr), WIDTH), wrap(this.y[i]! - dy * (r + cr), HEIGHT));
         this.energy[child] = Math.min(start, maxEnergy(cr));
-        this.generation[child] = this.generation[i]! + 1;
         this.tag[child] = this.tag[i]!;
+        this.christen(child, this.id[i]!, this.generation[i]! + 1);
+        this.release(child);
         this.count++;
         this.births++;
+        this.children[i]!++;
         energy -= gift;
       }
     }
@@ -184,8 +249,12 @@ export class World {
       let sum = 0;
       for (let h = 0; h < HIDDEN; h++) sum += hidden[h]! * genes[w++]!;
       sum = tanh(sum + genes[w++]!);
-      if (o === 0) this.turn[i] = sum; else if (o === 1) this.thrust[i] = (sum + 1) / 2; else this.breed[i] = sum;
+      if (o === 0) this.turn[i] = sum; else if (o === 1) this.thrust[i] = (sum + 1) / 2; else if (o === 2) this.breed[i] = sum; else this.strike[i] = sum;
     }
+    if (this.id[i] !== this.watch) return;
+    this.mind.input.set(input);
+    this.mind.hidden.set(hidden);
+    this.mind.output.set([this.turn[i]!, this.thrust[i]!, this.breed[i]!, this.strike[i]!]);
   }
 
   /** Preenche as entradas do cérebro. */
@@ -193,7 +262,7 @@ export class World {
     const input = this.input;
     const x = this.x[i]!, y = this.y[i]!, dx = this.dirX[i]!, dy = this.dirY[i]!;
     const reach = range * range;
-    const near = this.near.fill(reach);
+    const near = this.near.fill(reach), seen = this.seen.fill(-1);
     const c0 = Math.floor((x - range) / CELL), c1 = Math.floor((x + range) / CELL);
     const r0 = Math.floor((y - range) / CELL), r1 = Math.floor((y + range) / CELL);
     for (let row = r0; row <= r1; row++) {
@@ -213,26 +282,42 @@ export class World {
           if (b === i) continue;
           // O índice é do início do passo: quem já se mexeu pode ter dado a volta ao mundo.
           const ox = delta(this.x[b]! - x, WIDTH), oy = delta(this.y[b]! - y, HEIGHT), d2 = ox * ox + oy * oy;
-          if (d2 < reach) glimpse(near, EYES, d2, ox * dx + oy * dy, dx * oy - dy * ox, fov);
+          if (d2 >= reach) continue;
+          const eye = glimpse(near, EYES, d2, ox * dx + oy * dy, dx * oy - dy * ox, fov);
+          if (eye >= 0) seen[eye - EYES] = b;
+        }
+        for (let m = this.meatHead[cell]!; m >= 0; m = this.meatNext[m]!) {
+          const ox = this.meatX[m]! + shiftX, oy = this.meatY[m]! + shiftY, d2 = ox * ox + oy * oy;
+          if (d2 < reach) glimpse(near, EYES * 2, d2, ox * dx + oy * dy, dx * oy - dy * ox, fov);
         }
       }
     }
-    for (let e = 0; e < EYES * 2; e++) input[e] = near[e]! < reach ? 1 - Math.sqrt(near[e]!) / range : 0;
-    input[EYES * 2] = this.energy[i]! / full;
-    input[EYES * 2 + 1] = this.velocity[i]! / top;
+    for (let e = 0; e < EYES * 3; e++) input[e] = near[e]! < reach ? 1 - Math.sqrt(near[e]!) / range : 0;
+    const own = this.radius(i);
+    for (let e = 0; e < EYES; e++) {
+      const b = seen[e]!;
+      // De 0 (presa fácil) a 1 (carnívoro com pelo menos o dobro do tamanho).
+      input[EYES * 3 + e] = b < 0 ? 0 : Math.min(1, (this.gene(b, DIET) * this.radius(b)) / own / 2);
+    }
+    const rest = EYES * SIGNALS;
+    input[rest] = this.energy[i]! / full;
+    input[rest + 1] = this.velocity[i]! / top;
     // Cheiro: densidade de plantas junto a cada antena, 45 graus para cada lado.
     const a = CELL * 0.8;
-    input[EYES * 2 + 2] = this.smell(x + (dx + dy) * a, y + (dy - dx) * a);
-    input[EYES * 2 + 3] = this.smell(x + (dx - dy) * a, y + (dy + dx) * a);
-    input[EYES * 2 + 4] = 1;
+    input[rest + 2] = this.smell(x + (dx + dy) * a, y + (dy - dx) * a);
+    input[rest + 3] = this.smell(x + (dx - dy) * a, y + (dy + dx) * a);
+    input[rest + 4] = this.pain[i]!;
+    input[rest + 5] = 1;
   }
 
   private smell(x: number, y: number): number {
     return this.plantCount[cellAt(wrap(x, WIDTH), wrap(y, HEIGHT))]! / RULES.crowding;
   }
 
-  private graze(i: number, r: number, energy: number, full: number): number {
-    const x = this.x[i]!, y = this.y[i]!, reach = (r + 3) * (r + 3), meal = (RULES.plantEnergy * r) / (r + RULES.waste);
+  private graze(i: number, r: number, energy: number, full: number, yields: number): number {
+    const x = this.x[i]!, y = this.y[i]!, reach = (r + 3) * (r + 3), meal = (yields * RULES.plantEnergy * r) / (r + RULES.waste);
+    // Um carnívoro quase não digere plantas: deixa-as para quem as aproveita.
+    if (yields < 0.1) return energy;
     const c0 = Math.floor((x - r - 3) / CELL), c1 = Math.floor((x + r + 3) / CELL);
     const r0 = Math.floor((y - r - 3) / CELL), r1 = Math.floor((y + r + 3) / CELL);
     for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
@@ -248,6 +333,64 @@ export class World {
       }
     }
     return energy;
+  }
+
+  private scavenge(i: number, r: number, energy: number, full: number, yields: number): number {
+    if (yields < 0.1) return energy;
+    const x = this.x[i]!, y = this.y[i]!, reach = (r + 4) * (r + 4);
+    let room = Math.min((RULES.mouthful * r) / 8, (full - energy) / yields);
+    const c0 = Math.floor((x - r - 4) / CELL), c1 = Math.floor((x + r + 4) / CELL);
+    const r0 = Math.floor((y - r - 4) / CELL), r1 = Math.floor((y + r + 4) / CELL);
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const cell = ((row + ROWS) % ROWS) * COLS + ((col + COLS) % COLS);
+      for (let m = this.meatHead[cell]!; m >= 0 && room > 0; m = this.meatNext[m]!) {
+        const ox = delta(this.meatX[m]! - x, WIDTH), oy = delta(this.meatY[m]! - y, HEIGHT);
+        if (ox * ox + oy * oy >= reach) continue;
+        const bit = Math.min(room, Math.max(0, this.meatEnergy[m]!));
+        this.meatEnergy[m] = this.meatEnergy[m]! - bit;
+        room -= bit;
+        energy += bit * yields;
+      }
+    }
+    return energy;
+  }
+
+  /** Morde a criatura mais próxima que esteja encostada e à frente. */
+  private attack(i: number, r: number, diet: number, energy: number, full: number): number {
+    const x = this.x[i]!, y = this.y[i]!, dx = this.dirX[i]!, dy = this.dirY[i]!, far = r + 14 + RULES.lunge;
+    const c0 = Math.floor((x - far) / CELL), c1 = Math.floor((x + far) / CELL);
+    const r0 = Math.floor((y - far) / CELL), r1 = Math.floor((y + far) / CELL);
+    let victim = -1, nearest = Infinity;
+    for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) {
+      const cell = ((row + ROWS) % ROWS) * COLS + ((col + COLS) % COLS);
+      for (let b = this.bodyHead[cell]!; b >= 0; b = this.bodyNext[b]!) {
+        if (b === i || this.energy[b]! <= 0) continue;
+        const ox = delta(this.x[b]! - x, WIDTH), oy = delta(this.y[b]! - y, HEIGHT), d2 = ox * ox + oy * oy;
+        const touch = r + this.radius(b) + RULES.lunge;
+        if (d2 < touch * touch && d2 < nearest && ox * dx + oy * dy > 0) { victim = b; nearest = d2; }
+      }
+    }
+    if (victim < 0) return energy;
+    const ratio = Math.min(2, r / this.radius(victim));
+    const damage = Math.min(this.energy[victim]!, ((RULES.bite * r * r) / 64) * diet * ratio);
+    this.energy[victim] = this.energy[victim]! - damage;
+    this.pain[victim] = 1;
+    if (this.energy[victim]! <= 0) { this.kills++; this.prey[i]!++; this.killer[victim] = this.id[i]!; }
+    return Math.min(full, energy + damage * digest(diet));
+  }
+
+  private rotMeat(): void {
+    let n = 0;
+    this.meatHead.fill(-1);
+    for (let m = 0; m < this.meat; m++) {
+      const energy = this.meatEnergy[m]! - RULES.rot;
+      if (energy <= 0) continue;
+      this.meatEnergy[n] = energy;
+      const x = (this.meatX[n] = this.meatX[m]!), y = (this.meatY[n] = this.meatY[m]!), cell = cellAt(x, y);
+      this.meatNext[n] = this.meatHead[cell]!;
+      this.meatHead[cell] = n++;
+    }
+    this.meat = n;
   }
 
   private sprout(): void {
@@ -283,14 +426,49 @@ export class World {
     }
   }
 
+  private christen(i: number, parent: number, generation: number): void {
+    this.id[i] = this.nextId++;
+    this.generation[i] = generation;
+    this.ancestry.add(this.id[i]!, parent, this.tick, generation, this.genes, i * GENES);
+  }
+
+  /** Uma cópia da cria vai para o largo, no lugar de outra larva da mesma dieta. */
+  private release(i: number): void {
+    const slot = dietClass(this.gene(i, DIET)) * BROOD + Math.floor(this.rng.next() * BROOD);
+    this.larvaGenes.set(this.genes.subarray(i * GENES, (i + 1) * GENES), slot * GENES);
+    this.larvaParent[slot] = this.id[i]!;
+    this.larvaGeneration[slot] = this.generation[i]!;
+    this.larvaTag[slot] = this.tag[i]!;
+  }
+
+  private bringLarvae(): void {
+    for (let n = 0; n < RULES.larvae * 3 && this.count < MAX_CREATURES; n++) {
+      const slot = (n % 3) * BROOD + Math.floor(this.rng.next() * BROOD);
+      if (!this.larvaParent[slot]) continue;
+      const i = this.count++;
+      this.genes.set(this.larvaGenes.subarray(slot * GENES, (slot + 1) * GENES), i * GENES);
+      this.place(i, this.rng.next() * WIDTH, this.rng.next() * HEIGHT);
+      this.energy[i] = maxEnergy(this.radius(i)) * 0.6;
+      this.tag[i] = this.larvaTag[slot]!;
+      this.christen(i, this.larvaParent[slot]!, this.larvaGeneration[slot]!);
+      this.arrivals++;
+    }
+  }
+
   /** Retira os mortos, tapando cada lugar com a última criatura. */
   private bury(): void {
     for (let i = this.count - 1; i >= 0; i--) {
       if (this.energy[i]! > 0) continue;
+      if (this.meat < MAX_MEAT) {
+        // O corpo devolve o que custou a construir.
+        const m = this.meat++, r = this.radius(i);
+        this.meatX[m] = this.x[i]!; this.meatY[m] = this.y[i]!; this.meatEnergy[m] = (RULES.bodyCost * r * r) / 64;
+      }
       const last = --this.count;
       this.deaths++;
+      if (this.id[i] === this.watch) this.obituary = { id: this.watch, tick: this.tick, killer: this.killer[i]! };
       if (i === last) continue;
-      for (const a of [this.x, this.y, this.dirX, this.dirY, this.velocity, this.energy, this.turn, this.thrust, this.breed, this.age, this.generation, this.id, this.tag])
+      for (const a of [this.x, this.y, this.dirX, this.dirY, this.velocity, this.energy, this.turn, this.thrust, this.breed, this.strike, this.pain, this.prey, this.children, this.killer, this.age, this.generation, this.id, this.tag])
         a[i] = a[last]!;
       this.genes.copyWithin(i * GENES, last * GENES, (last + 1) * GENES);
     }
@@ -300,7 +478,8 @@ export class World {
     const heading = this.rng.next() * TAU, c = cos(heading), s = sin(heading), n = 1 / Math.sqrt(c * c + s * s);
     this.x[i] = wrap(x, WIDTH); this.y[i] = wrap(y, HEIGHT);
     this.dirX[i] = c * n; this.dirY[i] = s * n;
-    this.velocity[i] = this.turn[i] = this.thrust[i] = this.breed[i] = 0; this.age[i] = 0; this.id[i] = this.nextId++;
+    this.velocity[i] = this.turn[i] = this.thrust[i] = this.breed[i] = this.strike[i] = this.pain[i] = 0;
+    this.prey[i] = this.children[i] = this.killer[i] = this.age[i] = 0;
   }
 
   /** Ruído periódico em duas escalas, para as margens do toro coincidirem. */
@@ -332,15 +511,26 @@ export class World {
   }
 }
 
-/** Regista um vizinho no setor onde cai, se for o mais próximo. `ahead` e `side` são relativos à direção. */
-function glimpse(near: Float64Array, base: number, d2: number, ahead: number, side: number, fov: number): void {
-  if (d2 >= near[base]! && d2 >= near[base + 1]! && d2 >= near[base + 2]! && d2 >= near[base + 3]! && d2 >= near[base + 4]!) return;
+/** Fração aproveitada de um alimento por quem tem esta afinidade com ele, de 0 a 1. */
+const digest = (affinity: number): number => {
+  // Mistura de x com x²: evita Math.pow, que pode variar entre browsers.
+  const t = RULES.special - 1;
+  return affinity * (1 - t) + affinity * affinity * t;
+};
+
+/** Regista um vizinho no setor onde cai, se for o mais próximo. Devolve o setor, ou -1. `ahead` e `side` são relativos à direção. */
+function glimpse(near: Float64Array, base: number, d2: number, ahead: number, side: number, fov: number): number {
+  if (d2 >= near[base]! && d2 >= near[base + 1]! && d2 >= near[base + 2]! && d2 >= near[base + 3]! && d2 >= near[base + 4]!) return -1;
   const from = atan2(side, ahead) + fov / 2;
-  if (from <= 0 || from >= fov) return;
+  if (from <= 0 || from >= fov) return -1;
   const eye = base + Math.min(EYES - 1, Math.floor(from * (EYES / fov)));
-  if (d2 < near[eye]!) near[eye] = d2;
+  if (d2 >= near[eye]!) return -1;
+  near[eye] = d2;
+  return eye;
 }
 
+/** 0 herbívoro, 1 omnívoro, 2 carnívoro: a dieta partida em três partes iguais. */
+export const dietClass = (diet: number): number => Math.min(2, Math.floor(diet * 3));
 export const maxEnergy = (r: number): number => (6 * r * r) / 64 + 1;
 export const hueOf = (w: World, i: number): number => w.gene(i, HUE);
 /** Diferença mais curta no toro. */

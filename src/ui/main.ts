@@ -1,10 +1,11 @@
 import "@fontsource-variable/familjen-grotesk/wght.css";
 import "./style.css";
-import { FOV, INVEST, RANGE, SIZE, SPEED, trait } from "../engine/genome.ts";
-import { Chronicle, meanGeneration, traitStats } from "../engine/measure.ts";
+import { DIET, FOV, INVEST, RANGE, SIZE, SPEED, trait } from "../engine/genome.ts";
+import { Chronicle, diets, meanGeneration, traitStats } from "../engine/measure.ts";
 import { World } from "../engine/world.ts";
+import { Inspector } from "./inspector.ts";
 import { PoolView } from "./pool.ts";
-import { Tide, number } from "./tide.ts";
+import { DIETS, POPULATION, Tide, number, type Chart } from "./tide.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 /** Passos por segundo à velocidade 1×. */
@@ -15,10 +16,12 @@ const BUDGET = 12;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const view = new PoolView($<HTMLCanvasElement>("pool"), calm);
 const tide = new Tide($<HTMLCanvasElement>("tide"), $("tip"));
+const inspector = new Inspector();
 const seedInput = $<HTMLInputElement>("seed");
 const decimal = new Intl.NumberFormat("pt-PT", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const BODIES = [
+  { k: DIET, name: "Carne na dieta", show: (v: number) => `${Math.round(v * 100)}%` },
   { k: SIZE, name: "Tamanho", show: (v: number) => decimal.format(v) },
   { k: SPEED, name: "Velocidade máxima", show: (v: number) => decimal.format(v) },
   { k: RANGE, name: "Alcance da visão", show: (v: number) => number.format(Math.round(v)) },
@@ -34,6 +37,28 @@ const BODIES = [
   $("traits").append(li);
   return { ...t, value, spread, founder };
 });
+
+const census = DIETS.map((d) => {
+  const row = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd"), dot = document.createElement("i");
+  dot.style.background = d.color;
+  dt.append(dot, d.name[0]!.toUpperCase() + d.name.slice(1));
+  row.append(dt, dd);
+  $("diets").append(row);
+  return dd;
+});
+
+const CHARTS: Chart[] = [...POPULATION, ...BODIES.map((t): Chart => ({
+  name: t.name, note: "Linha: média. Faixa: 80% das criaturas.",
+  spread: { gene: t.k, show: (g) => t.show(trait(t.k, g)) },
+  tell: (s) => {
+    const v = s.traits[t.k]!, show = (g: number): string => t.show(trait(t.k, g));
+    return `média ${show(v.mean)}, de ${show(v.low)} a ${show(v.high)}`;
+  },
+}))];
+$("chart").append(...CHARTS.map((c, n) => new Option(c.name, String(n))));
+function showChart(n: number): void { tide.chart = CHARTS[n]!; $("chart-note").textContent = CHARTS[n]!.note; }
+$("chart").addEventListener("change", (e) => showChart(Number((e.target as HTMLSelectElement).value)));
+showChart(0);
 
 interface Pond { world: World; log: Chronicle; founders: number[] }
 let world: World, log: Chronicle, founders: number[];
@@ -55,6 +80,7 @@ function enter(pond: Pond): void {
   history.replaceState(null, "", `#${encodeURIComponent(world.seed)}`);
   $("ending").hidden = world.count > 0;
   $("back").hidden = !previous;
+  closeCreature();
   view.enter(world);
 }
 
@@ -92,6 +118,7 @@ function advance(now: number): void {
 }
 
 function writeNotes(now: number): void {
+  diets(world).forEach((n, k) => { census[k]!.textContent = number.format(n); });
   if (now - rateAt > 1000) {
     rate = (world.tick - rateTick) / ((now - rateAt) / 1000) / PACE;
     rateAt = now; rateTick = world.tick;
@@ -113,6 +140,8 @@ function frame(now: number): void {
   view.draw(world);
   if (now - notesAt > 200) { notesAt = now; writeNotes(now); }
   tide.draw(log);
+  inspector.update(world);
+  if ($<HTMLInputElement>("c-follow").checked !== view.follow) $<HTMLInputElement>("c-follow").checked = view.follow;
   requestAnimationFrame(frame);
 }
 
@@ -131,6 +160,49 @@ function setNotes(open: boolean): void {
   $("show-notes").setAttribute("aria-expanded", String(open));
   $("show-notes").textContent = open ? "Fechar" : "Dados";
 }
+
+function openCreature(id: number): void {
+  if (!inspector.open(world, id)) return;
+  $("overview").hidden = true;
+  $("creature").hidden = false;
+  $("notes").classList.add("inspect");
+  $("notes").scrollTop = 0;
+  setNotes(true);
+  view.chosen = id;
+  view.follow = true;
+  view.closeIn();
+  measureCover();
+}
+
+function closeCreature(): void {
+  inspector.close(world);
+  view.chosen = 0;
+  view.covered = 0;
+  $("creature").hidden = true;
+  $("overview").hidden = false;
+  $("notes").classList.remove("inspect");
+}
+
+/** Em ecrãs estreitos o painel tapa o fundo da poça: a câmara centra no que sobra. */
+function measureCover(): void {
+  const n = $("notes"), pool = $("pool"), inspect = n.classList.contains("inspect") && n.offsetWidth > 0;
+  view.covered = inspect && n.offsetLeft === 0 && n.offsetWidth >= pool.clientWidth ? n.offsetHeight : 0;
+}
+addEventListener("resize", measureCover);
+
+view.onpick = openCreature;
+$("c-close").addEventListener("click", () => { closeCreature(); setNotes(false); $("pool").focus({ preventScroll: true }); });
+$("c-follow").addEventListener("change", (e) => { view.follow = (e.target as HTMLInputElement).checked; });
+for (const b of document.querySelectorAll<HTMLElement>("[data-pick]")) b.addEventListener("click", () => {
+  const by = world[b.dataset.pick as "prey" | "children" | "age"];
+  let best = 0;
+  for (let i = 1; i < world.count; i++) if (by[i]! > by[best]!) best = i;
+  const none = !world.count || !by[best];
+  $("pick-none").hidden = !(none && b.dataset.pick === "prey");
+  if (none) return;
+  openCreature(world.id[best]!);
+  $("c-name").focus();
+});
 
 /** Mostra outro mundo e guarda o atual, para nada se perder com um clique. */
 function visit(pond: Pond, news: string): void {
@@ -154,10 +226,15 @@ $("birth").addEventListener("submit", (e) => {
 seedInput.addEventListener("input", () => { if (seedInput.value.trim()) showSeedError(false); });
 $("back").addEventListener("click", () => { if (previous) visit(previous, `De volta ao mundo ${previous.world.seed}.`); });
 for (const id of ["fresh", "again"]) $(id).addEventListener("click", () => restart(randomSeed()));
-$("show-notes").addEventListener("click", () => setNotes(!$("notes").classList.contains("open")));
+$("show-notes").addEventListener("click", () => {
+  const open = !$("notes").classList.contains("open");
+  if (!open) closeCreature();
+  setNotes(open);
+});
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && document.activeElement !== $("tide") && !$("creature").hidden) { $("c-close").click(); return; }
   if (e.key === "Escape" && $("notes").classList.contains("open")) { setNotes(false); $("show-notes").focus(); return; }
-  if (e.code !== "Space" || (e.target as HTMLElement).closest("button, input")) return;
+  if (e.code !== "Space" || (e.target as HTMLElement).closest("button, input, select")) return;
   e.preventDefault();
   if (world.count) setRunning(!running);
 });

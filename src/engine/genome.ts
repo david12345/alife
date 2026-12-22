@@ -1,16 +1,18 @@
 import type { Rng } from "./math.ts";
 
-/** Setores do campo de visão. Cada um dá dois sinais: planta e criatura mais próximas. */
+/** Setores do campo de visão. Cada um dá quatro sinais; ver SIGNALS. */
 export const EYES = 5;
-/** Entradas: visão (2 x EYES), energia, velocidade, cheiro esquerdo e direito, constante. */
-export const INPUTS = EYES * 2 + 5;
+/** Por setor: planta, criatura e carne mais próximas, e o perigo dessa criatura. */
+export const SIGNALS = 4;
+/** Entradas: visão, energia, velocidade, cheiro esquerdo e direito, dor, constante. */
+export const INPUTS = EYES * SIGNALS + 6;
 export const HIDDEN = 8;
-/** Saídas: virar, avançar, reproduzir. */
-export const OUTPUTS = 3;
+/** Saídas: virar, avançar, reproduzir, atacar. */
+export const OUTPUTS = 4;
 
 /** Genes do corpo, guardados em [0, 1] e traduzidos para unidades do mundo por TRAITS. */
-export const SIZE = 0, SPEED = 1, RANGE = 2, FOV = 3, INVEST = 4, HUE = 5;
-export const BODY = 6;
+export const SIZE = 0, SPEED = 1, RANGE = 2, FOV = 3, INVEST = 4, DIET = 5, HUE = 6;
+export const BODY = 7;
 export const WEIGHTS = INPUTS * HIDDEN + (HIDDEN + 1) * OUTPUTS;
 export const GENES = BODY + WEIGHTS;
 
@@ -20,13 +22,17 @@ export const TRAITS = [
   { min: 40, max: 220 }, // alcance da visão
   { min: 0.6, max: 5.6 }, // abertura da visão, em radianos
   { min: 0.2, max: 0.7 }, // fração da energia dada à cria
+  { min: 0, max: 1 }, // dieta: 0 só plantas, 1 só carne
 ] as const;
 
 export const trait = (k: number, gene: number): number =>
   TRAITS[k]!.min + (TRAITS[k]!.max - TRAITS[k]!.min) * gene;
 
-export function randomGenome(out: Float32Array, at: number, rng: Rng): void {
+/** `hunters` é a fração de carnívoros; os outros começam herbívoros ou omnívoros. */
+export function randomGenome(out: Float32Array, at: number, rng: Rng, hunters = 0.2): void {
   for (let k = 0; k < HUE; k++) out[at + k] = 0.2 + 0.6 * rng.next();
+  const hunter = rng.next() < hunters, diet = rng.next();
+  out[at + DIET] = hunter ? 0.7 + 0.3 * diet : 0.6 * diet;
   out[at + HUE] = rng.next();
   for (let k = BODY; k < GENES; k++) out[at + k] = rng.gauss();
 }

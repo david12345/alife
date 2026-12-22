@@ -1,5 +1,5 @@
-import { HUE, RANGE, SPEED } from "../engine/genome.ts";
-import { CELL, COLS, HEIGHT, ROWS, WIDTH, delta, maxEnergy, type World } from "../engine/world.ts";
+import { DIET, FOV, HUE, RANGE, SPEED, trait } from "../engine/genome.ts";
+import { CELL, COLS, HEIGHT, ROWS, WIDTH, delta, dietClass, maxEnergy, type World } from "../engine/world.ts";
 
 const HUES = 24, STEPS = 3, FRAMES = 4, UNIT = 26, BOX = 128;
 /** Escalas a que os desenhos são guardados: reduzir muito uma imagem grande serrilha-a. */
@@ -21,11 +21,19 @@ export class PoolView {
   private readonly g: CanvasRenderingContext2D;
   private readonly sprites = new Map<number, HTMLCanvasElement>();
   private readonly weeds = LEVELS.map((level) => [0, 1, 2].map((kind) => drawWeed(kind, level)));
+  private readonly morsels = LEVELS.map(drawMorsel);
   private ground: HTMLCanvasElement | null = null;
   private x = WIDTH / 2;
   private y = HEIGHT / 2;
   private zoom = 0;
   private readonly still: boolean;
+  /** Criatura escolhida, pelo id, ou 0. */
+  chosen = 0;
+  follow = true;
+  /** Altura do fundo da poça tapada pelo painel, em píxeis. */
+  covered = 0;
+  onpick: (id: number) => void = () => {};
+  private world: World | null = null;
 
   constructor(canvas: HTMLCanvasElement, still: boolean) {
     this.canvas = canvas;
@@ -34,7 +42,7 @@ export class PoolView {
     this.listen();
   }
 
-  enter(world: World): void { this.ground = drawGround(world); this.whole(); }
+  enter(world: World): void { this.world = world; this.chosen = 0; this.ground = drawGround(world); this.whole(); }
   whole(): void { this.zoom = 0; this.x = WIDTH / 2; this.y = HEIGHT / 2; }
 
   /** A escala mínima enche o ecrã sem mostrar o mundo repetido. */
@@ -46,6 +54,21 @@ export class PoolView {
     this.zoom = Math.min(5, Math.max(this.least, before * by));
     const k = 1 / before - 1 / this.scale;
     this.move((px - this.canvas.clientWidth / 2) * k * this.scale, (py - this.canvas.clientHeight / 2) * k * this.scale);
+  }
+
+  /** Aproxima o suficiente para se ver bem uma criatura. */
+  closeIn(): void { this.zoom = Math.max(this.scale, 1.6); }
+
+  /** Criatura mais próxima de um ponto do ecrã, até `reach` píxeis, ou 0. */
+  private nearest(px: number, py: number, reach: number): number {
+    const w = this.world!, k = this.scale;
+    const wx = this.x + (px - this.canvas.clientWidth / 2) / k, wy = this.y + (py - this.canvas.clientHeight / 2) / k;
+    let best = Infinity, id = 0;
+    for (let i = 0; i < w.count; i++) {
+      const d = Math.hypot(delta(w.x[i]! - wx, WIDTH), delta(w.y[i]! - wy, HEIGHT)) - w.radius(i);
+      if (d < best && d * k < reach) { best = d; id = w.id[i]!; }
+    }
+    return id;
   }
 
   /** Desloca a câmara em píxeis do ecrã. */
@@ -60,6 +83,11 @@ export class PoolView {
     const bw = Math.round(cw * dpr), bh = Math.round(ch * dpr);
     if (!bw || !bh) return;
     if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    const chosen = this.chosen ? w.id.subarray(0, w.count).indexOf(this.chosen) : -1;
+    if (chosen >= 0 && this.follow) {
+      this.x = w.x[chosen]!; this.y = w.y[chosen]!;
+      this.move(0, this.covered / 2);
+    }
     const k = this.scale * dpr, halfW = bw / 2 / k, halfH = bh / 2 / k;
 
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -70,6 +98,8 @@ export class PoolView {
           g.drawImage(this.ground, (tx * WIDTH - left) * k, (ty * HEIGHT - top) * k, WIDTH * k + 1, HEIGHT * k + 1);
     }
 
+    if (chosen >= 0) this.drawSight(w, chosen, bw / 2, bh / 2, k, dpr);
+
     const pad = 45, weeds = this.weeds[levelFor((13 * k) / 52)]!;
     for (let p = 0; p < w.plants; p++) {
       const wx = w.plantX[p]!, wy = w.plantY[p]!;
@@ -77,6 +107,12 @@ export class PoolView {
       if (Math.abs(x) > halfW + pad || Math.abs(y) > halfH + pad) continue;
       const s = 13 * k;
       g.drawImage(weeds[(Math.floor(wx) + Math.floor(wy)) % 3]!, bw / 2 + x * k - s / 2, bh / 2 + y * k - s / 2, s, s);
+    }
+    for (let m = 0; m < w.meat; m++) {
+      const wx = w.meatX[m]!, x = delta(wx - this.x, WIDTH), y = delta(w.meatY[m]! - this.y, HEIGHT);
+      if (Math.abs(x) > halfW + pad || Math.abs(y) > halfH + pad) continue;
+      const s = (7 + 6 * Math.min(1, w.meatEnergy[m]!)) * k, px = bw / 2 + x * k, py = bh / 2 + y * k;
+      g.drawImage(this.morsels[levelFor(s / 52)]!, px - s / 2, py - s / 2, s, s);
     }
     for (let i = 0; i < w.count; i++) {
       const x = delta(w.x[i]! - this.x, WIDTH), y = delta(w.y[i]! - this.y, HEIGHT);
@@ -86,17 +122,40 @@ export class PoolView {
       g.globalAlpha = 0.4 + 0.6 * Math.min(1, Math.max(0, w.energy[i]! / (maxEnergy(r) * 0.35)));
       g.setTransform(dx, dy, -dy, dx, bw / 2 + x * k, bh / 2 + y * k);
       g.drawImage(this.sprite(w, i, levelFor(s)), -BOX / 2, -BOX / 2, BOX, BOX);
+      if (w.pain[i]! > 0.85) {
+        g.strokeStyle = "#fff"; g.lineWidth = 5; g.beginPath(); g.arc(0, 0, UNIT * 1.5, 0, 7); g.stroke();
+      }
     }
     g.globalAlpha = 1;
   }
 
+  /** Campo de visão da criatura escolhida, com os cinco setores que o cérebro distingue. */
+  private drawSight(w: World, i: number, cx: number, cy: number, k: number, dpr: number): void {
+    const g = this.g, range = trait(RANGE, w.gene(i, RANGE)) * k, fov = trait(FOV, w.gene(i, FOV));
+    g.save();
+    g.translate(cx + delta(w.x[i]! - this.x, WIDTH) * k, cy + delta(w.y[i]! - this.y, HEIGHT) * k);
+    g.rotate(Math.atan2(w.dirY[i]!, w.dirX[i]!));
+    g.fillStyle = "rgb(255 255 255 / .2)"; g.strokeStyle = "rgb(255 255 255 / .7)"; g.lineWidth = dpr;
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, range, -fov / 2, fov / 2); g.closePath(); g.fill(); g.stroke();
+    for (let e = 1; e < 5; e++) {
+      const a = -fov / 2 + (fov * e) / 5;
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * range, Math.sin(a) * range); g.stroke();
+    }
+    g.strokeStyle = "#0c2f38"; g.lineWidth = 5 * dpr;
+    const ring = Math.max(12 * dpr, w.radius(i) * k * 1.9);
+    g.beginPath(); g.arc(0, 0, ring, 0, 7); g.stroke();
+    g.strokeStyle = "#fff"; g.lineWidth = 2.5 * dpr; g.beginPath(); g.arc(0, 0, ring, 0, 7); g.stroke();
+    g.restore();
+  }
+
   private sprite(w: World, i: number, level: number): HTMLCanvasElement {
     const step = (v: number): number => Math.min(STEPS - 1, Math.floor(v * STEPS));
-    const hue = Math.floor(w.gene(i, HUE) * HUES) % HUES, speed = step(w.gene(i, SPEED)), sight = step(w.gene(i, RANGE));
+    const hue = Math.floor(w.gene(i, HUE) * HUES) % HUES, speed = step(w.gene(i, SPEED)), sight = step(w.gene(i, RANGE)), diet = dietClass(w.gene(i, DIET));
     const frame = this.still ? 0 : Math.floor(w.age[i]! / 7) % FRAMES;
-    const key = (((hue * STEPS + speed) * STEPS + sight) * FRAMES + frame) * LEVELS.length + level;
+    const key = ((((hue * STEPS + speed) * STEPS + sight) * STEPS + diet) * FRAMES + frame) * LEVELS.length + level;
     let s = this.sprites.get(key);
-    if (!s) this.sprites.set(key, (s = drawCreature((hue + 0.5) / HUES, speed, sight, frame, LEVELS[level]!)));
+    if (!s && this.sprites.size > 2500) this.sprites.clear(); // limita a memória
+    if (!s) this.sprites.set(key, (s = drawCreature((hue + 0.5) / HUES, speed, sight, diet, frame, LEVELS[level]!)));
     return s;
   }
 
@@ -110,6 +169,7 @@ export class PoolView {
     };
     c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); moved = touches.size ? Infinity : 0; touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); });
     c.addEventListener("pointermove", (e) => {
+      if (moved > 10) this.follow = false;
       const last = touches.get(e.pointerId);
       if (!last) return;
       const before = gap(), n = touches.size;
@@ -125,6 +185,9 @@ export class PoolView {
       if (twice) {
         this.move(e.offsetX - c.clientWidth / 2, e.offsetY - c.clientHeight / 2);
         this.magnify(2);
+      } else {
+        const id = this.nearest(e.offsetX, e.offsetY, 22);
+        if (id) this.onpick(id);
       }
       tap = { x: e.offsetX, y: e.offsetY, at: twice ? -Infinity : e.timeStamp };
     });
@@ -134,9 +197,11 @@ export class PoolView {
       this.magnify(Math.exp(-e.deltaY * lines * 0.0015), e.offsetX, e.offsetY);
     }, { passive: false });
     c.addEventListener("keydown", (e) => {
+      const pan = (x: number, y: number): void => { this.follow = false; this.move(x, y); };
       const go: Record<string, () => void> = {
-        ArrowLeft: () => this.move(-60, 0), ArrowRight: () => this.move(60, 0),
-        ArrowUp: () => this.move(0, -60), ArrowDown: () => this.move(0, 60),
+        ArrowLeft: () => pan(-60, 0), ArrowRight: () => pan(60, 0),
+        ArrowUp: () => pan(0, -60), ArrowDown: () => pan(0, 60),
+        Enter: () => { const id = this.nearest(c.clientWidth / 2, c.clientHeight / 2, Infinity); if (id) this.onpick(id); },
         "+": () => this.magnify(1.3), "=": () => this.magnify(1.3), "-": () => this.magnify(1 / 1.3), "0": () => this.whole(),
       };
       if (e.ctrlKey || e.metaKey || !go[e.key]) return;
@@ -147,7 +212,7 @@ export class PoolView {
 }
 
 /** Uma lesma-do-mar vista de cima, virada para a direita. */
-function drawCreature(hue: number, speed: number, sight: number, frame: number, level: number): HTMLCanvasElement {
+function drawCreature(hue: number, speed: number, sight: number, diet: number, frame: number, level: number): HTMLCanvasElement {
   const [c, g] = sheet(Math.ceil(BOX * level), Math.ceil(BOX * level)), phase = (frame / FRAMES) * Math.PI * 2;
   g.scale(c.width / BOX, c.height / BOX);
   g.translate(BOX / 2, BOX / 2);
@@ -180,10 +245,42 @@ function drawCreature(hue: number, speed: number, sight: number, frame: number, 
   for (const [x, y] of [[-0.32, 0.38], [-0.32, -0.38], [0.02, 0.5], [0.02, -0.5]] as const) {
     g.beginPath(); g.arc(x * long, y * wide, 3, 0, 7); g.fill();
   }
+  if (diet === 2) {
+    // Mandíbulas e espinhos: vê-se ao longe quem caça.
+    g.fillStyle = skin(hue, 0.3, 0.09);
+    for (const side of [-1, 1]) {
+      g.beginPath(); g.moveTo(long * 0.72, side * 11);
+      g.quadraticCurveTo(long * 1.35, side * 17, long * 1.38, side * 2);
+      g.quadraticCurveTo(long * 1.15, side * 7, long * 0.8, side * 3); g.closePath(); g.fill();
+      for (const x of [-0.5, -0.15, 0.2]) {
+        g.beginPath(); g.moveTo(long * x + 6, side * wide * 0.8); g.lineTo(long * x - 7, side * (wide + 11)); g.lineTo(long * x - 5, side * wide * 0.72); g.closePath(); g.fill();
+      }
+    }
+  } else if (diet === 1) {
+    // Omnívoras: só um par de garras curtas.
+    g.fillStyle = skin(hue, 0.3, 0.09);
+    for (const side of [-1, 1]) { g.beginPath(); g.moveTo(long * 0.8, side * 9); g.lineTo(long * 1.2, side * 7); g.lineTo(long * 0.85, side * 2); g.closePath(); g.fill(); }
+  }
   // Olhos.
   for (const side of [-1, 1]) {
     g.fillStyle = "#fff"; g.beginPath(); g.arc(long * 0.6, side * wide * 0.36, 5, 0, 7); g.fill();
     g.fillStyle = "#0b2228"; g.beginPath(); g.arc(long * 0.6 + 1.5, side * wide * 0.36, 2.8, 0, 7); g.fill();
+  }
+  return c;
+}
+
+/** Retrato fora da poça, a partir dos genes do corpo. */
+export function portrait(body: ArrayLike<number>, level: number): HTMLCanvasElement {
+  const step = (v: number): number => Math.min(STEPS - 1, Math.floor(v * STEPS));
+  return drawCreature(body[HUE]!, step(body[SPEED]!), step(body[RANGE]!), dietClass(body[DIET]!), 0, level);
+}
+
+function drawMorsel(level: number): HTMLCanvasElement {
+  const [c, g] = sheet(Math.ceil(52 * level), Math.ceil(52 * level));
+  g.scale(c.width / 52, c.height / 52);
+  g.translate(26, 26);
+  for (const [x, y, r, fill] of [[2, 4, 19, "rgb(5 40 50 / .3)"], [-6, 2, 14, "#a8283c"], [8, -3, 13, "#c43a4d"], [1, 8, 11, "#8f1f33"], [3, -5, 5, "#fff1e6"]] as const) {
+    g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
   return c;
 }

@@ -1,6 +1,6 @@
-import { BODY, GENES, HUE } from "./genome.ts";
+import { BODY, DIET, GENES, HUE } from "./genome.ts";
 import { Rng } from "./math.ts";
-import { World } from "./world.ts";
+import { World, dietClass } from "./world.ts";
 
 export interface TraitStats { mean: number; low: number; high: number }
 
@@ -12,6 +12,13 @@ export function traitStats(w: World, k: number): TraitStats {
   for (let i = 0; i < w.count; i++) sum += v[i] = w.gene(i, k);
   v.sort();
   return { mean: sum / w.count, low: v[Math.floor(w.count * 0.1)]!, high: v[Math.floor(w.count * 0.9)]! };
+}
+
+/** Quantos herbívoros, omnívoros e carnívoros há. */
+export function diets(w: World): [number, number, number] {
+  const n: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < w.count; i++) n[dietClass(w.gene(i, DIET)) as 0 | 1 | 2]++;
+  return n;
 }
 
 export function meanGeneration(w: World): number {
@@ -58,18 +65,27 @@ export function rematch(evolved: World, seed: string, each = 250, ticks = 3000):
 export const BANDS = 12;
 const LIMIT = 480;
 
-/** História da população por cor. Ao encher, junta amostras aos pares e abranda. */
+export interface Sample {
+  /** Criaturas em cada faixa de cor. */
+  bands: Uint16Array;
+  diets: [number, number, number];
+  plants: number;
+  /** Um por gene do corpo, sem a cor. */
+  traits: TraitStats[];
+}
+
+/** História do mundo. Ao encher, fica com uma amostra em cada duas e abranda. */
 export class Chronicle {
   private static made = 0;
   readonly id = Chronicle.made++;
   every = 20;
-  readonly samples: Uint16Array[] = [];
+  readonly samples: Sample[] = [];
 
   record(w: World): void {
     if (w.tick % this.every) return;
     const bands = new Uint16Array(BANDS);
     for (let i = 0; i < w.count; i++) bands[Math.min(BANDS - 1, Math.floor(w.gene(i, HUE) * BANDS))]!++;
-    this.samples.push(bands);
+    this.samples.push({ bands, diets: diets(w), plants: w.plants, traits: Array.from({ length: HUE }, (_, k) => traitStats(w, k)) });
     if (this.samples.length > LIMIT) {
       let n = 0;
       for (let i = 0; i < this.samples.length; i += 2) this.samples[n++] = this.samples[i]!;

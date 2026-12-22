@@ -1,0 +1,36 @@
+import { BODY } from "./genome.ts";
+
+export interface Ancestor { id: number; born: number; generation: number; body: Float32Array }
+
+/** Registo de todas as criaturas que já viveram, pelo id. Guarda só o corpo, arredondado. */
+export class Ancestry {
+  private parent = new Uint32Array(4096);
+  private born = new Uint32Array(4096);
+  private generation = new Uint32Array(4096);
+  private body = new Uint8Array(4096 * BODY);
+
+  add(id: number, parent: number, born: number, generation: number, genes: Float32Array, at: number): void {
+    if (id >= this.parent.length) this.grow();
+    this.parent[id] = parent; this.born[id] = born; this.generation[id] = generation;
+    for (let k = 0; k < BODY; k++) this.body[id * BODY + k] = Math.round(genes[at + k]! * 255);
+  }
+
+  /** Da própria criatura até ao fundador (parent 0). */
+  line(id: number): Ancestor[] {
+    const line: Ancestor[] = [];
+    for (; id; id = this.parent[id]!)
+      line.push({ id, born: this.born[id]!, generation: this.generation[id]!, body: Float32Array.from(this.body.subarray(id * BODY, (id + 1) * BODY), (v) => v / 255) });
+    return line;
+  }
+
+  private grow(): void {
+    const n = this.parent.length * 2;
+    const wider = <T extends Uint32Array | Uint8Array>(old: T, size: number): T => {
+      const a = new (old.constructor as new (n: number) => T)(size);
+      a.set(old);
+      return a;
+    };
+    this.parent = wider(this.parent, n); this.born = wider(this.born, n);
+    this.generation = wider(this.generation, n); this.body = wider(this.body, n * BODY);
+  }
+}

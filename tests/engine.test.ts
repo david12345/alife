@@ -44,9 +44,11 @@ describe("mundo", () => {
     w.fertility.fill(0);
     w.plants = 0;
     (w as unknown as { plantHead: Int32Array }).plantHead.fill(-1);
-    for (let t = 0; t < 3000; t++) w.step();
+    while (w.count && w.tick < 8000) w.step();
     expect(w.count).toBe(0);
-    expect(w.deaths).toBeGreaterThan(0);
+    const empty = w.tick;
+    w.step();
+    expect(w.tick).toBe(empty + 1);
   });
 
   it("a história junta amostras sem perder o início nem o ritmo", () => {
@@ -54,7 +56,7 @@ describe("mundo", () => {
     for (w.tick = 0; w.tick <= 40_000; w.tick++) log.record(w);
     expect(log.samples.length).toBeLessThanOrEqual(481);
     expect((log.samples.length - 1) * log.every).toBeGreaterThan(40_000 - log.every);
-    expect(log.samples[0]!.length).toBe(BANDS);
-    expect(log.samples[0]!.reduce((a, b) => a + b)).toBe(w.count);
+    expect(log.samples[0]!.bands.length).toBe(BANDS);
+    expect(log.samples[0]!.bands.reduce((a, b) => a + b)).toBe(w.count);
   });
 });

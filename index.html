@@ -11,7 +11,7 @@
 <p id="news" class="unseen" role="status"></p>
 <main>
   <h1 class="unseen">Poça de maré, um ecossistema que evolui sozinho</h1>
-  <canvas id="pool" tabindex="0" role="img" aria-label="Poça vista de cima. No teclado, as setas deslocam a vista, mais e menos mudam o zoom, zero mostra tudo e a barra de espaço pausa."></canvas>
+  <canvas id="pool" tabindex="0" role="img" aria-label="Poça vista de cima. No teclado, as setas deslocam a vista, mais e menos mudam o zoom, zero mostra tudo, Enter escolhe a criatura mais perto do centro e a barra de espaço pausa."></canvas>
   <div class="lens" role="group" aria-label="Vista">
     <button id="closer" aria-label="Aproximar">+</button>
     <button id="farther" aria-label="Afastar">−</button>
@@ -24,7 +24,8 @@
   </div>
 </main>
 
-<aside id="notes" aria-label="Estado do mundo">
+<aside id="notes" aria-label="Dados">
+<div id="overview">
   <form id="birth" novalidate>
     <label for="seed">Semente do mundo</label>
     <div class="seed">
@@ -38,16 +39,54 @@
       <button type="button" id="back" hidden>Voltar ao anterior</button>
     </div>
   </form>
-  <dl class="census">
+  <dl class="census numbers">
     <div><dt>Criaturas</dt><dd id="n-creatures"></dd></div>
     <div><dt>Plantas</dt><dd id="n-plants"></dd></div>
     <div><dt>Geração média</dt><dd id="n-generation"></dd></div>
   </dl>
+  <dl class="census" id="diets" aria-label="Dieta"></dl>
+  <section aria-labelledby="meet">
+    <h2 id="meet">Conhecer uma criatura</h2>
+    <p class="hint">Toca numa criatura da poça ou escolhe uma:</p>
+    <div class="picks">
+      <button type="button" data-pick="prey">Melhor caçadora</button>
+      <button type="button" data-pick="children">Com mais crias</button>
+      <button type="button" data-pick="age">Mais velha</button>
+    </div>
+    <p id="pick-none" role="status" hidden>Nenhuma criatura viva caçou ainda.</p>
+  </section>
   <section aria-labelledby="bodies">
     <h2 id="bodies">O que está a mudar</h2>
     <ul id="traits"></ul>
     <p class="key"><span><i class="k-now"></i>80% das criaturas de agora</span><span><i class="k-then"></i>Média dos fundadores</span></p>
   </section>
+</div>
+<div id="creature" hidden>
+  <header>
+    <div id="c-portrait"></div>
+    <div><h2 id="c-name" tabindex="-1"></h2><p id="c-kind"></p></div>
+    <button type="button" id="c-close">Fechar</button>
+  </header>
+  <p id="c-end" role="status" hidden></p>
+  <div class="energy"><span>Energia</span><span id="c-energy"></span><div><i id="c-energy-bar"></i></div></div>
+  <dl class="census numbers">
+    <div><dt>Idade</dt><dd id="c-age"></dd></div>
+    <div><dt>Crias</dt><dd id="c-children"></dd></div>
+    <div><dt>Presas mortas</dt><dd id="c-prey"></dd></div>
+  </dl>
+  <label class="follow"><input type="checkbox" id="c-follow" checked> Seguir na poça</label>
+  <section aria-labelledby="c-mind">
+    <h2 id="c-mind">Cérebro ao vivo</h2>
+    <canvas id="c-brain" role="img" aria-label="Rede neuronal: o que a criatura sente à esquerda, o que decide à direita"></canvas>
+    <p class="key"><span><i class="k-plus"></i>Sinal positivo</span><span><i class="k-minus"></i>Sinal negativo</span></p>
+    <p class="hint">Os cinco pontos são as direções que vê, da esquerda para a direita.</p>
+  </section>
+  <section aria-labelledby="c-kin">
+    <h2 id="c-kin">Antepassados</h2>
+    <p id="c-origin" class="hint"></p>
+    <ol id="c-family"></ol>
+  </section>
+</div>
 </aside>
 
 <footer>
@@ -63,7 +102,7 @@
     <button id="show-notes" aria-expanded="false" aria-controls="notes">Dados</button>
   </div>
   <figure>
-    <figcaption>População desde o início, pela cor das criaturas. Cores próximas são parentes prováveis.</figcaption>
+    <figcaption><label for="chart" class="unseen">Gráfico</label><select id="chart"></select><span id="chart-note"></span></figcaption>
     <canvas id="tide" tabindex="0" role="slider" aria-label="História da população" aria-valuemin="0"></canvas>
     <div id="tip" hidden></div>
   </figure>
