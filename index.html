@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c3540">
+<title>Poça de maré</title>
+<script type="module" src="/src/ui/main.ts"></script>
+</head>
+<body>
+<main>
+  <canvas id="pool" tabindex="0" aria-label="Poça vista de cima. Arrasta para andar, roda para aproximar, setas e mais ou menos no teclado."></canvas>
+  <div class="lens" role="group" aria-label="Vista">
+    <button id="closer" aria-label="Aproximar">+</button>
+    <button id="farther" aria-label="Afastar">−</button>
+    <button id="whole">Ver tudo</button>
+  </div>
+  <div id="ending" role="alert" hidden>
+    <h2>A poça ficou vazia</h2>
+    <p id="ending-text"></p>
+    <button id="again">Criar outro mundo</button>
+  </div>
+</main>
+
+<aside id="notes" aria-label="Estado do mundo">
+  <form id="birth">
+    <label for="seed">Semente do mundo</label>
+    <div class="seed">
+      <input id="seed" autocomplete="off" spellcheck="false" maxlength="40" required>
+      <button type="submit">Recomeçar</button>
+    </div>
+    <button type="button" id="fresh">Criar outro mundo</button>
+  </form>
+  <dl class="census">
+    <div><dt>Criaturas</dt><dd id="n-creatures"></dd></div>
+    <div><dt>Plantas</dt><dd id="n-plants"></dd></div>
+    <div><dt>Geração média</dt><dd id="n-generation"></dd></div>
+  </dl>
+  <section aria-labelledby="bodies">
+    <h2 id="bodies">O que está a mudar</h2>
+    <ul id="traits"></ul>
+    <p class="key"><span><i class="k-now"></i>80% das criaturas de agora</span><span><i class="k-then"></i>Média dos fundadores</span></p>
+  </section>
+</aside>
+
+<footer>
+  <div class="time">
+    <button id="play"></button>
+    <fieldset id="speed">
+      <legend>Velocidade</legend>
+      <label><input type="radio" name="speed" value="1" checked><span>1×</span></label>
+      <label><input type="radio" name="speed" value="4"><span>4×</span></label>
+      <label><input type="radio" name="speed" value="0"><span>Máxima</span></label>
+    </fieldset>
+    <output id="clock"></output>
+    <button id="show-notes" aria-expanded="false" aria-controls="notes">Dados</button>
+  </div>
+  <figure>
+    <figcaption>População desde o início, pela cor das criaturas. Cores próximas são parentes prováveis.</figcaption>
+    <canvas id="tide" role="img"></canvas>
+    <div id="tip" hidden></div>
+  </figure>
+</footer>
+</body>
+</html>
