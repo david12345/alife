@@ -366,6 +366,12 @@ export function portrait(body: ArrayLike<number>, level: number): HTMLCanvasElem
   return drawCreature(body[HUE]!, step(body[SPEED]!), step(body[RANGE]!), dietClass(body[DIET]!), 0, level);
 }
 
+/** Os quatro desenhos da legenda: herbívora, carnívora, planta e carne. */
+export function legend(): HTMLCanvasElement[] {
+  // tamanho, velocidade, visão, abertura, energia, dieta, cor
+  return [portrait([0.5, 0.4, 0.5, 0.5, 0.5, 0, 0.12], 1), portrait([0.5, 0.6, 0.5, 0.5, 0.5, 1, 0.85], 1), drawWeed(0, 1.5), drawMorsel(1.5)];
+}
+
 function drawMorsel(level: number): HTMLCanvasElement {
   const [c, g] = sheet(Math.ceil(52 * level), Math.ceil(52 * level));
   g.scale(c.width / 52, c.height / 52);

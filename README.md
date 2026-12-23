@@ -48,6 +48,8 @@ Tocar numa criatura abre o inspetor: cérebro ao vivo, campo de visão e antepas
 A interface existe em português e inglês (`src/ui/i18n.ts`). Segue o `?lang=pt|en` do endereço, depois a escolha guardada e, sem nenhum, inglês.
 Os textos fixos do HTML ligam-se por `data-t`.
 
+Na primeira visita aparece uma introdução, que se reabre em "O que é isto?".
+
 O `survey` diz se cada mundo sobreviveu, quão variado ficou e se evoluiu. Para isso, a coluna
 `vs fund.` põe descendentes e fundadores aleatórios num mundo novo, em número igual, e mostra
 a percentagem final de descendentes. Perto de 50% significa que não houve evolução.

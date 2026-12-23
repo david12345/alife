@@ -2,13 +2,13 @@ import "@fontsource-variable/familjen-grotesk/wght.css";
 import "./style.css";
 import { DIET, FOV, INVEST, RANGE, SIZE, SPEED, trait } from "../engine/genome.ts";
 import { Chronicle, diets, meanGeneration, traitStats } from "../engine/measure.ts";
-import { Attempt, type Challenge } from "../engine/challenges.ts";
+import { Attempt, CHALLENGES, type Challenge } from "../engine/challenges.ts";
 import { SnapshotError, type Saved } from "../engine/snapshot.ts";
 import { CELL, World } from "../engine/world.ts";
 import { Arena } from "./arena.ts";
 import { decimal, language, number, setLanguage, t, translatePage } from "./i18n.ts";
 import { Inspector } from "./inspector.ts";
-import { PoolView } from "./pool.ts";
+import { PoolView, legend } from "./pool.ts";
 import * as saves from "./saves.ts";
 import { DIET_COLORS, POPULATION, Tide, type Chart } from "./tide.ts";
 import type { Tool } from "./tools.ts";
@@ -443,11 +443,41 @@ $("show-notes").addEventListener("click", () => {
   setNotes(open);
 });
 addEventListener("keydown", (e) => {
+  if (intro.open) return; // o diálogo trata das suas teclas
   if (e.key === "Escape" && document.activeElement !== $("tide") && !$("creature").hidden) { $("c-close").click(); return; }
   if (e.key === "Escape" && $("notes").classList.contains("open")) { setNotes(false); $("show-notes").focus(); return; }
   if (e.code !== "Space" || (e.target as HTMLElement).closest("button, input, select")) return;
   e.preventDefault();
   if (world.count) setRunning(!running);
+});
+
+// ---- Introdução
+
+const intro = $<HTMLDialogElement>("intro"), SEEN = "apresentado";
+const pictures = legend();
+document.querySelectorAll("#legend span").forEach((e, n) => e.append(pictures[n]!));
+/** Aparece na primeira visita; depois, só a pedido. */
+function introduce(): void {
+  try { if (localStorage.getItem(SEEN)) return; } catch { /* sem armazenamento: mostra-se sempre */ }
+  intro.showModal();
+}
+intro.addEventListener("close", () => { try { localStorage.setItem(SEEN, "1"); } catch { /* fica para a próxima */ } });
+// Um toque fora do cartão também fecha.
+intro.addEventListener("click", (e) => {
+  const r = intro.getBoundingClientRect();
+  if (e.target === intro && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) intro.close();
+});
+$("about").addEventListener("click", () => intro.showModal());
+$("intro-watch").addEventListener("click", () => { intro.close(); setNotes(false); $("pool").focus({ preventScroll: true }); });
+$("intro-play").addEventListener("click", () => { intro.close(); arena.onplay(CHALLENGES[0]!); });
+$("intro-meet").addEventListener("click", () => {
+  intro.close();
+  if (!world.count) return;
+  // A que tiver mais crias; no início ainda não há nenhuma e serve a primeira.
+  let best = 0;
+  for (let i = 1; i < world.count; i++) if (world.children[i]! > world.children[best]!) best = i;
+  openCreature(world.id[best]!);
+  $("c-name").focus();
 });
 
 /** Reescreve toda a interface no idioma atual, sem tocar na simulação. */
@@ -458,8 +488,7 @@ function translate(): void {
   CHARTS.forEach((c, n) => { chartSelect.options[n]!.text = c.name(); });
   showChart();
   const other = language === "pt" ? "en" : "pt";
-  $("language").textContent = t.otherLanguage;
-  $("language").lang = other;
+  for (const id of ["language", "intro-language"]) { $(id).textContent = t.otherLanguage; $(id).lang = other; }
   $("news").textContent = "";
   $("pick-none").hidden = true;
   if (!world.count) $("ending-text").textContent = t.ending(number.format(world.tick));
@@ -474,7 +503,7 @@ function translate(): void {
   void listSaves();
   notesAt = 0;
 }
-$("language").addEventListener("click", () => { setLanguage(language === "pt" ? "en" : "pt"); translate(); });
+for (const id of ["language", "intro-language"]) $(id).addEventListener("click", () => { setLanguage(language === "pt" ? "en" : "pt"); translate(); });
 
 function seedFromUrl(): string {
   try { return decodeURIComponent(location.hash.slice(1)).trim().slice(0, 40); } catch { return ""; }
@@ -483,4 +512,5 @@ addEventListener("hashchange", () => { const s = seedFromUrl(); if (s && s !== w
 
 enter(create(seedFromUrl() || randomSeed()));
 translate();
+introduce();
 requestAnimationFrame((now) => { last = now; frame(now); });

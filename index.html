@@ -50,9 +50,28 @@
   </div>
 </main>
 
+<dialog id="intro" aria-labelledby="intro-title">
+  <div class="links"><h2 id="intro-title" data-t="introTitle">A pool that evolves on its own</h2><button type="button" id="intro-language"></button></div>
+  <p data-t="introText">Each creature has its own brain. Nobody tells it what to do: those that find food have young, with small changes, and the pool changes with them.</p>
+  <ul id="legend">
+    <li><span></span><b data-t="legendGrazer">Herbivore</b></li>
+    <li><span></span><b data-t="legendHunter">Carnivore, with spines</b></li>
+    <li><span></span><b data-t="legendPlant">Plant</b></li>
+    <li><span></span><b data-t="legendMeat">Remains of the dead</b></li>
+  </ul>
+  <div class="ways">
+  <button type="button" id="intro-meet" autofocus data-t="introMeet">Meet a creature</button>
+  <button type="button" id="intro-play" data-t="introPlay">Play the first challenge</button>
+  <button type="button" id="intro-watch" data-t="introWatch">Just watch</button>
+  </div>
+</dialog>
+
 <aside id="notes" data-t-label="data" aria-label="Data">
 <div id="overview">
-  <button type="button" id="language"></button>
+  <div class="links">
+    <button type="button" id="about" data-t="about">What is this?</button>
+    <button type="button" id="language"></button>
+  </div>
   <div role="tablist" data-t-label="tabs" aria-label="World data">
     <button type="button" role="tab" id="tab-world" aria-controls="p-world" aria-selected="true" data-t="tabWorld">World</button>
     <button type="button" role="tab" id="tab-species" aria-controls="p-species" aria-selected="false" tabindex="-1" data-t="tabSpecies">Species</button>
