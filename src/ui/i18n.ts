@@ -283,14 +283,9 @@ function use(next: Language): void {
   decimal = new Intl.NumberFormat(LOCALES[next], { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-/** O idioma escolhido antes ou, sem escolha, português só para quem o tem no browser. */
-export function pickLanguage(saved: string | null, preferred: readonly string[]): Language {
-  if (saved === "pt" || saved === "en") return saved;
-  for (const tag of preferred) {
-    const code = tag.toLowerCase().split("-")[0];
-    if (code === "pt" || code === "en") return code;
-  }
-  return "en";
+/** O idioma pedido ou escolhido antes; sem nenhum, inglês. */
+export function pickLanguage(saved: string | null): Language {
+  return saved === "pt" ? "pt" : "en";
 }
 
 /** Escreve os textos fixos da página. */
@@ -312,4 +307,12 @@ export function setLanguage(next: Language): void {
 function saved(): string | null {
   try { return localStorage.getItem(STORE); } catch { return null; }
 }
-use(typeof document === "undefined" ? "pt" : pickLanguage(saved(), navigator.languages));
+/** ?lang=pt ou ?lang=en no endereço (o portal de jogos passa assim o idioma) vale mais do que a escolha guardada. */
+function fromAddress(): string | null {
+  try { return new URLSearchParams(location.search).get("lang"); } catch { return null; }
+}
+function first(): Language {
+  const asked = fromAddress();
+  return pickLanguage(asked === "pt" || asked === "en" ? asked : saved());
+}
+use(typeof document === "undefined" ? "pt" : first());

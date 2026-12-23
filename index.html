@@ -1,22 +1,22 @@
 <!doctype html>
-<html lang="pt-PT">
+<html lang="en-GB">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0c3540">
-<title>Poça de maré</title>
+<title>Tide pool</title>
 <script type="module" src="/src/ui/main.ts"></script>
 </head>
 <body>
 <p id="news" class="unseen" role="status"></p>
 <main>
-  <h1 class="unseen" data-t="heading">Poça de maré, um ecossistema que evolui sozinho</h1>
-  <canvas id="pool" tabindex="0" role="img" data-t-label="pool" aria-label="Poça vista de cima. No teclado, as setas deslocam a vista, mais e menos mudam o zoom, zero mostra tudo, Enter escolhe a criatura mais perto do centro e a barra de espaço pausa."></canvas>
-  <div class="lens" role="group" data-t-label="view" aria-label="Vista">
-    <button id="closer" data-t-label="closer" aria-label="Aproximar">+</button>
-    <button id="farther" data-t-label="farther" aria-label="Afastar">−</button>
-    <button id="whole" data-t="whole">Ver tudo</button>
-    <button id="act" aria-expanded="false" aria-controls="tools" data-t="act">Intervir</button>
+  <h1 class="unseen" data-t="heading">Tide pool, an ecosystem that evolves on its own</h1>
+  <canvas id="pool" tabindex="0" role="img" data-t-label="pool" aria-label="The pool seen from above. On the keyboard, arrows move the view, plus and minus zoom, zero shows everything, Enter picks the creature nearest the centre and the space bar pauses."></canvas>
+  <div class="lens" role="group" data-t-label="view" aria-label="View">
+    <button id="closer" data-t-label="closer" aria-label="Zoom in">+</button>
+    <button id="farther" data-t-label="farther" aria-label="Zoom out">−</button>
+    <button id="whole" data-t="whole">Show all</button>
+    <button id="act" aria-expanded="false" aria-controls="tools" data-t="act">Intervene</button>
   </div>
   <div id="top">
   <section id="goal" aria-labelledby="goal-name" hidden>
@@ -24,13 +24,13 @@
     <p id="goal-value"></p><p id="goal-held"></p>
     <div class="held"><i id="goal-bar"></i></div>
   </section>
-  <div id="tools" role="group" data-t-label="tools" aria-label="Intervir na poça" hidden>
+  <div id="tools" role="group" data-t-label="tools" aria-label="Intervene in the pool" hidden>
     <fieldset id="tool">
-      <legend data-t="tools">Intervir na poça</legend>
-      <label><input type="radio" name="tool" value="look"><span data-t="look">Mover</span></label>
-      <label><input type="radio" name="tool" value="rock" checked><span id="l-rock">Pôr rochas</span></label>
-      <label><input type="radio" name="tool" value="unrock"><span data-t="unrock">Tirar rochas</span></label>
-      <label><input type="radio" name="tool" value="sow"><span id="l-sow">Semear</span></label>
+      <legend data-t="tools">Intervene in the pool</legend>
+      <label><input type="radio" name="tool" value="look"><span data-t="look">Move</span></label>
+      <label><input type="radio" name="tool" value="rock" checked><span id="l-rock">Place rocks</span></label>
+      <label><input type="radio" name="tool" value="unrock"><span data-t="unrock">Remove rocks</span></label>
+      <label><input type="radio" name="tool" value="sow"><span id="l-sow">Sow plants</span></label>
     </fieldset>
     <button type="button" id="clear" hidden></button>
     <button type="button" id="drought"></button>
@@ -41,61 +41,61 @@
     <h2 id="result-title"></h2>
     <p id="result-text"></p>
     <button type="button" id="result-go"></button>
-    <button type="button" id="result-stay" data-t="stay">Continuar a ver esta poça</button>
+    <button type="button" id="result-stay" data-t="stay">Keep watching this pool</button>
   </div>
   <div id="ending" class="notice" role="group" aria-labelledby="ending-title" hidden>
-    <h2 id="ending-title" data-t="endingTitle">A poça ficou vazia</h2>
+    <h2 id="ending-title" data-t="endingTitle">The pool is empty</h2>
     <p id="ending-text"></p>
-    <button id="again" data-t="newWorld">Criar outro mundo</button>
+    <button id="again" data-t="newWorld">Create another world</button>
   </div>
 </main>
 
-<aside id="notes" data-t-label="data" aria-label="Dados">
+<aside id="notes" data-t-label="data" aria-label="Data">
 <div id="overview">
   <button type="button" id="language"></button>
-  <div role="tablist" data-t-label="tabs" aria-label="Dados do mundo">
-    <button type="button" role="tab" id="tab-world" aria-controls="p-world" aria-selected="true" data-t="tabWorld">Mundo</button>
-    <button type="button" role="tab" id="tab-species" aria-controls="p-species" aria-selected="false" tabindex="-1" data-t="tabSpecies">Espécies</button>
-    <button type="button" role="tab" id="tab-bodies" aria-controls="p-bodies" aria-selected="false" tabindex="-1" data-t="tabBodies">Corpos</button>
-    <button type="button" role="tab" id="tab-challenges" aria-controls="p-challenges" aria-selected="false" tabindex="-1" data-t="tabChallenges">Desafios</button>
+  <div role="tablist" data-t-label="tabs" aria-label="World data">
+    <button type="button" role="tab" id="tab-world" aria-controls="p-world" aria-selected="true" data-t="tabWorld">World</button>
+    <button type="button" role="tab" id="tab-species" aria-controls="p-species" aria-selected="false" tabindex="-1" data-t="tabSpecies">Species</button>
+    <button type="button" role="tab" id="tab-bodies" aria-controls="p-bodies" aria-selected="false" tabindex="-1" data-t="tabBodies">Bodies</button>
+    <button type="button" role="tab" id="tab-challenges" aria-controls="p-challenges" aria-selected="false" tabindex="-1" data-t="tabChallenges">Challenges</button>
   </div>
   <div class="panel" role="tabpanel" id="p-world" aria-labelledby="tab-world">
   <form id="birth" novalidate>
-    <label for="seed" data-t="seed">Semente do mundo</label>
+    <label for="seed" data-t="seed">World seed</label>
     <div class="seed">
       <input id="seed" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="seed-help seed-error">
-      <button type="submit" data-t="restart">Recomeçar</button>
+      <button type="submit" data-t="restart">Restart</button>
     </div>
-    <p id="seed-error" role="alert" hidden data-t="seedError">Escreve uma palavra ou um número para criar o mundo.</p>
-    <p id="seed-help" data-t="seedHelp">A mesma semente dá sempre o mesmo mundo.</p>
+    <p id="seed-error" role="alert" hidden data-t="seedError">Type a word or a number to create the world.</p>
+    <p id="seed-help" data-t="seedHelp">The same seed always gives the same world.</p>
     <div class="more">
-      <button type="button" id="fresh" data-t="newWorld">Criar outro mundo</button>
-      <button type="button" id="back" hidden data-t="back">Voltar ao anterior</button>
+      <button type="button" id="fresh" data-t="newWorld">Create another world</button>
+      <button type="button" id="back" hidden data-t="back">Back to previous</button>
     </div>
   </form>
   <dl class="census numbers">
-    <div><dt data-t="creatures">Criaturas</dt><dd id="n-creatures"></dd></div>
-    <div><dt data-t="plants">Plantas</dt><dd id="n-plants"></dd></div>
-    <div><dt data-t="meanGeneration">Geração média</dt><dd id="n-generation"></dd></div>
+    <div><dt data-t="creatures">Creatures</dt><dd id="n-creatures"></dd></div>
+    <div><dt data-t="plants">Plants</dt><dd id="n-plants"></dd></div>
+    <div><dt data-t="meanGeneration">Generation</dt><dd id="n-generation"></dd></div>
   </dl>
-  <dl class="census" id="diets" data-t-label="diet" aria-label="Dieta"></dl>
+  <dl class="census" id="diets" data-t-label="diet" aria-label="Diet"></dl>
   <section aria-labelledby="meet">
-    <h2 id="meet" data-t="meet">Conhecer uma criatura</h2>
-    <p class="hint" data-t="meetHint">Toca numa criatura da poça ou escolhe uma:</p>
+    <h2 id="meet" data-t="meet">Meet a creature</h2>
+    <p class="hint" data-t="meetHint">Tap a creature in the pool or pick one:</p>
     <div class="picks">
-      <button type="button" data-pick="prey" data-t="bestHunter">Melhor caçadora</button>
-      <button type="button" data-pick="children" data-t="mostYoung">Com mais crias</button>
-      <button type="button" data-pick="age" data-t="oldest">Mais velha</button>
+      <button type="button" data-pick="prey" data-t="bestHunter">Best hunter</button>
+      <button type="button" data-pick="children" data-t="mostYoung">Most offspring</button>
+      <button type="button" data-pick="age" data-t="oldest">Oldest</button>
     </div>
     <p id="pick-none" role="status" hidden></p>
   </section>
   <section aria-labelledby="saves-title">
-    <h2 id="saves-title" data-t="saves">Mundos gravados</h2>
-    <p class="hint" data-t="saveHint">Ficam neste browser. Descarrega um ficheiro para os guardares ou partilhares.</p>
+    <h2 id="saves-title" data-t="saves">Saved worlds</h2>
+    <p class="hint" data-t="saveHint">Kept in this browser. Download a file to back one up or share it.</p>
     <div class="picks">
-      <button type="button" id="keep" data-t="keep">Gravar este mundo</button>
-      <button type="button" id="download" data-t="download">Descarregar</button>
-      <button type="button" id="upload" data-t="upload">Abrir ficheiro</button>
+      <button type="button" id="keep" data-t="keep">Save this world</button>
+      <button type="button" id="download" data-t="download">Download</button>
+      <button type="button" id="upload" data-t="upload">Open file</button>
       <input type="file" id="file" accept=".poca" hidden>
     </div>
     <p id="saves-news" role="status"></p>
@@ -104,24 +104,24 @@
   </div>
   <div class="panel" role="tabpanel" id="p-species" aria-labelledby="tab-species" hidden>
   <section aria-labelledby="species-title">
-    <h2 id="species-title" data-t="speciesTitle">Árvore de espécies</h2>
-    <p class="hint" data-t="speciesMark">Toca numa espécie para a veres assinalada na poça.</p>
+    <h2 id="species-title" data-t="speciesTitle">Species tree</h2>
+    <p class="hint" data-t="speciesMark">Tap a species to see it marked in the pool.</p>
     <ul id="species"></ul>
     <p id="species-none" class="hint" hidden></p>
-    <p class="hint" data-t="speciesHint">Uma linhagem que se afasta muito da original passa a ser outra espécie. As descendentes aparecem por baixo, mais à direita. A barra mostra quando viveu.</p>
+    <p class="hint" data-t="speciesHint">A lineage that drifts far from the original becomes another species. Descendants appear below it, further right. The bar shows when it lived.</p>
   </section>
   </div>
   <div class="panel" role="tabpanel" id="p-bodies" aria-labelledby="tab-bodies" hidden>
   <section aria-labelledby="bodies">
-    <h2 id="bodies" data-t="changing">O que está a mudar</h2>
+    <h2 id="bodies" data-t="changing">What is changing</h2>
     <ul id="traits"></ul>
-    <p class="key"><span><i class="k-now"></i><b data-t="keyNow">80% das criaturas de agora</b></span><span><i class="k-then"></i><b data-t="keyFounders">Média dos fundadores</b></span></p>
+    <p class="key"><span><i class="k-now"></i><b data-t="keyNow">80% of today's creatures</b></span><span><i class="k-then"></i><b data-t="keyFounders">Founders' average</b></span></p>
   </section>
   </div>
   <div class="panel" role="tabpanel" id="p-challenges" aria-labelledby="tab-challenges" hidden>
   <section aria-labelledby="challenges-title">
-    <h2 id="challenges-title" data-t="challenges">Desafios</h2>
-    <p class="hint" data-t="challengesHint">Cada um tem um mundo próprio, um prazo e intervenções contadas. Começa em pausa.</p>
+    <h2 id="challenges-title" data-t="challenges">Challenges</h2>
+    <p class="hint" data-t="challengesHint">Each has its own world, a deadline and a limited number of actions. It starts paused.</p>
     <ul id="challenges"></ul>
   </section>
   </div>
@@ -130,25 +130,25 @@
   <header>
     <div id="c-portrait"></div>
     <div><h2 id="c-name" tabindex="-1"></h2><p id="c-kind"></p><p id="c-species"></p></div>
-    <button type="button" id="c-close" data-t="close">Fechar</button>
+    <button type="button" id="c-close" data-t="close">Close</button>
   </header>
   <p id="c-end" role="status" hidden></p>
-  <div class="energy"><span data-t="energy">Energia</span><span id="c-energy"></span><div><i id="c-energy-bar"></i></div></div>
+  <div class="energy"><span data-t="energy">Energy</span><span id="c-energy"></span><div><i id="c-energy-bar"></i></div></div>
   <dl class="census numbers">
-    <div><dt data-t="age">Idade</dt><dd id="c-age"></dd></div>
-    <div><dt data-t="young">Crias</dt><dd id="c-children"></dd></div>
-    <div><dt data-t="prey">Presas mortas</dt><dd id="c-prey"></dd></div>
+    <div><dt data-t="age">Age</dt><dd id="c-age"></dd></div>
+    <div><dt data-t="young">Offspring</dt><dd id="c-children"></dd></div>
+    <div><dt data-t="prey">Prey killed</dt><dd id="c-prey"></dd></div>
   </dl>
-  <label class="follow"><input type="checkbox" id="c-follow" checked> <span data-t="follow">Seguir na poça</span></label>
-  <button type="button" id="copies">Largar 10 iguais</button>
+  <label class="follow"><input type="checkbox" id="c-follow" checked> <span data-t="follow">Follow in the pool</span></label>
+  <button type="button" id="copies">Release 10 copies</button>
   <section aria-labelledby="c-mind">
-    <h2 id="c-mind" data-t="brain">Cérebro ao vivo</h2>
-    <canvas id="c-brain" role="img" data-t-label="brainLabel" aria-label="Rede neuronal: o que a criatura sente à esquerda, o que decide à direita"></canvas>
-    <p class="key"><span><i class="k-plus"></i><b data-t="plus">Sinal positivo</b></span><span><i class="k-minus"></i><b data-t="minus">Sinal negativo</b></span></p>
-    <p class="hint" data-t="brainHint">Os cinco pontos são as direções que vê, da esquerda para a direita.</p>
+    <h2 id="c-mind" data-t="brain">Live brain</h2>
+    <canvas id="c-brain" role="img" data-t-label="brainLabel" aria-label="Neural network: what the creature senses on the left, what it decides on the right"></canvas>
+    <p class="key"><span><i class="k-plus"></i><b data-t="plus">Positive signal</b></span><span><i class="k-minus"></i><b data-t="minus">Negative signal</b></span></p>
+    <p class="hint" data-t="brainHint">The five dots are the directions it sees, from left to right.</p>
   </section>
   <section aria-labelledby="c-kin">
-    <h2 id="c-kin" data-t="ancestors">Antepassados</h2>
+    <h2 id="c-kin" data-t="ancestors">Ancestors</h2>
     <p id="c-origin" class="hint"></p>
     <ol id="c-family"></ol>
   </section>
@@ -157,18 +157,18 @@
 
 <footer>
   <div class="time">
-    <button id="play" data-t-title="spacebar" title="Barra de espaço" aria-keyshortcuts="Space"></button>
+    <button id="play" data-t-title="spacebar" title="Space bar" aria-keyshortcuts="Space"></button>
     <fieldset id="speed">
-      <legend data-t="speed">Velocidade</legend>
+      <legend data-t="speed">Speed</legend>
       <label><input type="radio" name="speed" value="1" checked><span>1×</span></label>
       <label><input type="radio" name="speed" value="4"><span>4×</span></label>
-      <label><input type="radio" name="speed" value="0"><span data-t="fastest">Máxima</span></label>
+      <label><input type="radio" name="speed" value="0"><span data-t="fastest">Fastest</span></label>
     </fieldset>
     <p id="clock"></p>
     <button id="show-notes" aria-expanded="false" aria-controls="notes"></button>
   </div>
   <figure>
-    <figcaption><label for="chart" class="unseen" data-t="chart">Gráfico</label><select id="chart"></select><span id="chart-note"></span></figcaption>
+    <figcaption><label for="chart" class="unseen" data-t="chart">Chart</label><select id="chart"></select><span id="chart-note"></span></figcaption>
     <canvas id="tide" tabindex="0" role="slider" aria-valuemin="0"></canvas>
     <div id="tip" hidden></div>
   </figure>

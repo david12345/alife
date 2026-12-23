@@ -9,11 +9,11 @@ it("todas as chaves do HTML existem nos dois idiomas", () => {
   for (const { page } of Object.values(LANGUAGES)) expect(keys.filter((k) => !(k in page))).toEqual([]);
 });
 
-it("escolhe o idioma guardado, depois o do browser, e inglês no resto", () => {
-  expect(pickLanguage("pt", ["en-US"])).toBe("pt");
-  expect(pickLanguage(null, ["pt-BR", "en"])).toBe("pt");
-  expect(pickLanguage(null, ["fr-FR", "en-GB", "pt"])).toBe("en");
-  expect(pickLanguage("xx", ["de"])).toBe("en");
+it("escolhe o idioma guardado e, sem escolha, inglês", () => {
+  expect(pickLanguage("pt")).toBe("pt");
+  expect(pickLanguage("en")).toBe("en");
+  expect(pickLanguage(null)).toBe("en");
+  expect(pickLanguage("xx")).toBe("en");
 });
 
 it("as listas têm o mesmo tamanho nos dois idiomas", () => {
